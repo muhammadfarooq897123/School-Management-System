@@ -13,6 +13,193 @@ import './modules/viewers.js';
 import './modules/reports.js';
 import './modules/advanced-reports.js';
 
+// Professional Dialog System
+class DialogManager {
+    constructor() {
+        this.activeDialog = null;
+    }
+
+    showDialog(options) {
+        const {
+            type = 'info',
+            title = 'Notification',
+            message = '',
+            confirmText = 'OK',
+            cancelText = 'Cancel',
+            onConfirm = null,
+            onCancel = null,
+            showCancel = false
+        } = options;
+
+        // Remove existing dialog if any
+        this.hideDialog();
+
+        const overlay = document.createElement('div');
+        overlay.className = 'dialog-overlay';
+        overlay.id = 'dialog-overlay';
+
+        const dialog = document.createElement('div');
+        dialog.className = 'dialog';
+
+        const iconMap = {
+            success: '✓',
+            warning: '⚠',
+            danger: '✕',
+            info: 'ℹ'
+        };
+
+        const iconClass = type;
+        const icon = iconMap[type] || iconMap.info;
+
+        dialog.innerHTML = `
+            <div class="dialog-content">
+                <div class="dialog-header">
+                    <div class="dialog-icon ${iconClass}">${icon}</div>
+                    <h3 class="dialog-title">${title}</h3>
+                    <button class="dialog-close" onclick="window.dialogManager.hideDialog()">×</button>
+                </div>
+                <div class="dialog-body">
+                    ${message}
+                </div>
+                <div class="dialog-footer">
+                    ${showCancel ? `<button class="dialog-btn dialog-btn-secondary" onclick="window.dialogManager.handleCancel()">${cancelText}</button>` : ''}
+                    <button class="dialog-btn ${type === 'danger' ? 'dialog-btn-danger' : type === 'success' ? 'dialog-btn-success' : 'dialog-btn-primary'}" onclick="window.dialogManager.handleConfirm()">${confirmText}</button>
+                </div>
+            </div>
+        `;
+
+        overlay.appendChild(dialog);
+        document.body.appendChild(overlay);
+
+        // Store callbacks
+        this.activeDialog = {
+            overlay,
+            onConfirm,
+            onCancel
+        };
+
+        // Show with animation
+        setTimeout(() => {
+            overlay.classList.add('show');
+        }, 10);
+
+        // Close on overlay click
+        overlay.addEventListener('click', (e) => {
+            if (e.target === overlay) {
+                this.hideDialog();
+            }
+        });
+
+        // Close on Escape key
+        const handleKeydown = (e) => {
+            if (e.key === 'Escape') {
+                this.hideDialog();
+                document.removeEventListener('keydown', handleKeydown);
+            }
+        };
+        document.addEventListener('keydown', handleKeydown);
+    }
+
+    handleConfirm() {
+        if (this.activeDialog && this.activeDialog.onConfirm) {
+            this.activeDialog.onConfirm();
+        }
+        this.hideDialog();
+    }
+
+    handleCancel() {
+        if (this.activeDialog && this.activeDialog.onCancel) {
+            this.activeDialog.onCancel();
+        }
+        this.hideDialog();
+    }
+
+    hideDialog() {
+        if (this.activeDialog) {
+            this.activeDialog.overlay.classList.remove('show');
+            setTimeout(() => {
+                if (this.activeDialog && this.activeDialog.overlay.parentNode) {
+                    this.activeDialog.overlay.parentNode.removeChild(this.activeDialog.overlay);
+                }
+                this.activeDialog = null;
+            }, 300);
+        }
+    }
+
+    // Convenience methods
+    success(message, title = 'Success') {
+        this.showDialog({
+            type: 'success',
+            title,
+            message,
+            confirmText: 'OK'
+        });
+    }
+
+    error(message, title = 'Error') {
+        this.showDialog({
+            type: 'danger',
+            title,
+            message,
+            confirmText: 'OK'
+        });
+    }
+
+    warning(message, title = 'Warning') {
+        this.showDialog({
+            type: 'warning',
+            title,
+            message,
+            confirmText: 'OK'
+        });
+    }
+
+    info(message, title = 'Information') {
+        this.showDialog({
+            type: 'info',
+            title,
+            message,
+            confirmText: 'OK'
+        });
+    }
+
+    confirm(message, title = 'Confirm', onConfirm = null, onCancel = null) {
+        this.showDialog({
+            type: 'warning',
+            title,
+            message,
+            confirmText: 'Yes',
+            cancelText: 'No',
+            showCancel: true,
+            onConfirm,
+            onCancel
+        });
+    }
+}
+
+// Create global dialog manager instance
+window.dialogManager = new DialogManager();
+
+// Replace native alert and confirm functions
+window.alert = (message) => {
+    window.dialogManager.info(message, 'Notification');
+};
+
+window.confirm = (message) => {
+    return new Promise((resolve) => {
+        window.dialogManager.showDialog({
+            type: 'warning',
+            title: 'Confirm',
+            message,
+            confirmText: 'Yes',
+            cancelText: 'No',
+            showCancel: true,
+            onConfirm: () => resolve(true),
+            onCancel: () => resolve(false)
+        });
+    });
+};
+
 function setupSidebarToggle() {
     const sidebar = document.getElementById('sidebar');
     const toggle = document.getElementById('sidebarToggle');
@@ -163,7 +350,8 @@ function setupImportExport() {
         ['reportAttendanceTrendsBtn', '#/report-attendance-trends'],
         ['reportAttendanceSheetBtn', '#/report-attendance-sheet'],
         ['reportStudentCardBtn', '#/report-student-card'],
-        ['reportAdvancedTimetableBtn', '#/report-advanced-timetable']
+        ['reportAdvancedTimetableBtn', '#/report-advanced-timetable'],
+        ['reportFeeChallanBtn', '#/report-fee-challan']
     ];
     advancedReportButtons.forEach(([id, hash]) => {
         const btn = document.getElementById(id);
@@ -261,7 +449,10 @@ function setupImportExport() {
         addSheet('timetable', timetable);
         addSheet('fees', fees);
         XLSX.writeFile(wb, 'sms-data.xlsx');
-        status.textContent = 'Exported to sms-data.xlsx';
+        status.textContent = '';
+        setTimeout(() => {
+            window.dialogManager.success('Excel file exported successfully!<br><br><strong>File:</strong> sms-data.xlsx<br><strong>Location:</strong> Downloads folder', 'Export Complete');
+        }, 100);
     });
     importInput?.addEventListener('change', async (e) => {
         const file = e.target.files?.[0];
@@ -337,10 +528,13 @@ function setupImportExport() {
                 })),
             };
             db.import(imported);
-            status.textContent = 'Import complete. Reloading...';
-            setTimeout(() => location.reload(), 400);
+            status.textContent = '';
+            setTimeout(() => {
+                window.dialogManager.success('Excel file imported successfully!<br><br><strong>Data imported:</strong><br>• Students<br>• Teachers<br>• Classes<br>• Attendance Records<br>• Grades<br>• Timetable<br>• Fees<br><br>The application will reload to show the updated data.', 'Import Complete');
+            }, 100);
+            setTimeout(() => location.reload(), 2000);
         } catch (err) {
-            alert('Invalid Excel file');
+            window.dialogManager.error('Invalid Excel file. Please make sure you are importing a valid Excel file.', 'Import Error');
             status.textContent = '';
         }
     });
@@ -351,81 +545,132 @@ function setupImportExport() {
 
     // Reset listeners
     resetAllBtn?.addEventListener('click', () => {
-        if (!confirm('Reset ALL sheets (students, teachers, classes, attendance, grades, timetable, fees)? This cannot be undone.')) return;
-        status.textContent = 'Resetting all...';
-        let s = db.export();
-        resetStudents(s);
-        resetTeachers(s);
-        resetClasses(s);
-        resetAttendance(s);
-        resetTeacherAttendance(s);
-        resetGrades(s);
-        resetTimetable(s);
-        resetFees(s);
-        saveAndReload(s, 'All sheets reset.');
+        window.dialogManager.confirm('Reset ALL sheets (students, teachers, classes, attendance, grades, timetable, fees)? This cannot be undone.', 'Reset All Data', () => {
+            status.textContent = 'Resetting all...';
+            let s = db.export();
+            resetStudents(s);
+            resetTeachers(s);
+            resetClasses(s);
+            resetAttendance(s);
+            resetTeacherAttendance(s);
+            resetGrades(s);
+            resetTimetable(s);
+            resetFees(s);
+            saveAndReload(s, 'All sheets reset.');
+            window.dialogManager.success('All data has been reset successfully!');
+        });
     });
 
     resetStudentsBtn?.addEventListener('click', () => {
-        if (!confirm('Reset Students and sequence to 0001?')) return;
-        status.textContent = 'Resetting students...';
-        const s = resetStudents(db.export());
-        saveAndReload(s, 'Students reset.');
+        window.dialogManager.confirm('Reset Students and sequence to 0001?', 'Reset Students', () => {
+            status.textContent = 'Resetting students...';
+            const s = resetStudents(db.export());
+            saveAndReload(s, 'Students reset.');
+            window.dialogManager.success('Students have been reset successfully!');
+        });
     });
 
     resetTeachersBtn?.addEventListener('click', () => {
-        if (!confirm('Reset Teachers and sequence to 0001?')) return;
-        status.textContent = 'Resetting teachers...';
-        const s = resetTeachers(db.export());
-        saveAndReload(s, 'Teachers reset.');
+        window.dialogManager.confirm('Reset Teachers and sequence to 0001?', 'Reset Teachers', () => {
+            status.textContent = 'Resetting teachers...';
+            const s = resetTeachers(db.export());
+            saveAndReload(s, 'Teachers reset.');
+            window.dialogManager.success('Teachers have been reset successfully!');
+        });
     });
 
     resetClassesBtn?.addEventListener('click', () => {
-        if (!confirm('Reset Classes and sequence to 0001? Attendance/Grades/Timetable will be cleared.')) return;
-        status.textContent = 'Resetting classes...';
-        const s = resetClasses(db.export());
-        saveAndReload(s, 'Classes reset.');
+        window.dialogManager.confirm('Reset Classes and sequence to 0001? Attendance/Grades/Timetable will be cleared.', 'Reset Classes', () => {
+            status.textContent = 'Resetting classes...';
+            const s = resetClasses(db.export());
+            saveAndReload(s, 'Classes reset.');
+            window.dialogManager.success('Classes have been reset successfully!');
+        });
     });
 
     resetAttendanceBtn?.addEventListener('click', () => {
-        if (!confirm('Reset Student Attendance?')) return;
-        status.textContent = 'Resetting student attendance...';
-        const s = resetAttendance(db.export());
-        saveAndReload(s, 'Student attendance reset.');
+        window.dialogManager.confirm('Reset Student Attendance?', 'Reset Student Attendance', () => {
+            status.textContent = 'Resetting student attendance...';
+            const s = resetAttendance(db.export());
+            saveAndReload(s, 'Student attendance reset.');
+            window.dialogManager.success('Student attendance has been reset successfully!');
+        });
     });
     
     const resetTeacherAttendanceBtn = document.getElementById('resetTeacherAttendanceBtn');
     resetTeacherAttendanceBtn?.addEventListener('click', () => {
-        if (!confirm('Reset Teacher Attendance?')) return;
-        status.textContent = 'Resetting teacher attendance...';
-        const s = resetTeacherAttendance(db.export());
-        saveAndReload(s, 'Teacher attendance reset.');
+        window.dialogManager.confirm('Reset Teacher Attendance?', 'Reset Teacher Attendance', () => {
+            status.textContent = 'Resetting teacher attendance...';
+            const s = resetTeacherAttendance(db.export());
+            saveAndReload(s, 'Teacher attendance reset.');
+            window.dialogManager.success('Teacher attendance has been reset successfully!');
+        });
     });
 
     resetGradesBtn?.addEventListener('click', () => {
-        if (!confirm('Reset Grades?')) return;
-        status.textContent = 'Resetting grades...';
-        const s = resetGrades(db.export());
-        saveAndReload(s, 'Grades reset.');
+        window.dialogManager.confirm('Reset Grades?', 'Reset Grades', () => {
+            status.textContent = 'Resetting grades...';
+            const s = resetGrades(db.export());
+            saveAndReload(s, 'Grades reset.');
+            window.dialogManager.success('Grades have been reset successfully!');
+        });
     });
 
     resetTimetableBtn?.addEventListener('click', () => {
-        if (!confirm('Reset Timetable?')) return;
-        status.textContent = 'Resetting timetable...';
-        const s = resetTimetable(db.export());
-        saveAndReload(s, 'Timetable reset.');
+        window.dialogManager.confirm('Reset Timetable?', 'Reset Timetable', () => {
+            status.textContent = 'Resetting timetable...';
+            const s = resetTimetable(db.export());
+            saveAndReload(s, 'Timetable reset.');
+            window.dialogManager.success('Timetable has been reset successfully!');
+        });
     });
 
     resetFeesBtn?.addEventListener('click', () => {
-        if (!confirm('Reset Fees?')) return;
-        status.textContent = 'Resetting fees...';
-        const s = resetFees(db.export());
-        saveAndReload(s, 'Fees reset.');
+        window.dialogManager.confirm('Reset Fees?', 'Reset Fees', () => {
+            status.textContent = 'Resetting fees...';
+            const s = resetFees(db.export());
+            saveAndReload(s, 'Fees reset.');
+            window.dialogManager.success('Fees have been reset successfully!');
+        });
     });
 }
 
 window.addEventListener('DOMContentLoaded', () => {
     setupSidebarToggle();
     setupImportExport();
+    // Theme & density toggles
+    const root = document.documentElement;
+    const themeKey = 'ui:theme';
+    const densityKey = 'ui:density';
+    const savedTheme = localStorage.getItem(themeKey) || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    const savedDensity = localStorage.getItem(densityKey) || 'comfortable';
+    root.setAttribute('data-theme', savedTheme);
+    root.setAttribute('data-density', savedDensity);
+    const themeToggle = document.getElementById('themeToggle');
+    const densityToggle = document.getElementById('densityToggle');
+    const syncThemeIcon = () => { if (themeToggle) themeToggle.textContent = (root.getAttribute('data-theme') === 'dark') ? '☀' : '🌙'; };
+    const syncDensityIcon = () => { if (densityToggle) densityToggle.textContent = (root.getAttribute('data-density') === 'compact') ? '⇵' : '⇅'; };
+    syncThemeIcon();
+    syncDensityIcon();
+    themeToggle?.addEventListener('click', () => {
+        const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        root.setAttribute('data-theme', next);
+        localStorage.setItem(themeKey, next);
+        syncThemeIcon();
+    });
+    densityToggle?.addEventListener('click', () => {
+        const next = root.getAttribute('data-density') === 'compact' ? 'comfortable' : 'compact';
+        root.setAttribute('data-density', next);
+        localStorage.setItem(densityKey, next);
+        syncDensityIcon();
+    });
+    // Principal profile population (used in dashboard header)
+    const defaultPrincipal = { name: 'Principal Name', title: 'Principal', avatar: 'assets/icon-192.png' };
+    const stored = JSON.parse(localStorage.getItem('principal:profile') || 'null') || defaultPrincipal;
+    const principalName = document.getElementById('principalName');
+    const principalAvatar = document.getElementById('principalAvatar');
+    if (principalName) principalName.textContent = stored.name || defaultPrincipal.name;
+    if (principalAvatar && stored.avatar) principalAvatar.src = stored.avatar;
     startRouter();
 });
 

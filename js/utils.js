@@ -2,7 +2,7 @@ window.$ = (sel, ctx = document) => ctx.querySelector(sel);
 window.$$ = (sel, ctx = document) => Array.from(ctx.querySelectorAll(sel));
 
 export function formatCurrency(value) {
-    return new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' }).format(Number(value || 0));
+    return new Intl.NumberFormat('en-PK', { style: 'currency', currency: 'PKR' }).format(Number(value || 0));
 }
 
 export function uid(prefix = "id") {

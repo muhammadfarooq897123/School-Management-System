@@ -11,39 +11,87 @@ function table(containerHtml) {
 
 registerRoute('view-students', () => {
     const classes = db.getAll('classes');
+    const students = db.getAll('students');
     const className = id => (classes.find(c => c.id === id)?.name || '-');
-    const rows = db.getAll('students').map(s => html`
+    
+    const container = document.createElement('div');
+    container.className = 'grid';
+    
+    function renderStudentsTable(selectedClassId = '') {
+        const filteredStudents = selectedClassId 
+            ? students.filter(s => s.classId === selectedClassId)
+            : students;
+            
+        const rows = filteredStudents.map(s => html`
+            <tr>
+                <td>${s.firstName} ${s.lastName}</td>
+                <td>${className(s.classId)}</td>
+                <td>${s.phone || '-'}</td>
+                <td>${s.email || '-'}</td>
+                <td>${s.address || '-'}</td>
+            </tr>
+        `).join('');
+        
+        return html`
+            <h3 style="margin-top:0">Students (View Only)</h3>
+            <div class="form-row" style="margin-bottom:15px;">
+                <label>Filter by Class</label>
+                <select id="classFilter" class="input">
+                    <option value="">All Classes</option>
+                    ${classes.map(c => `<option value="${c.id}" ${selectedClassId === c.id ? 'selected' : ''}>${c.name}</option>`).join('')}
+                </select>
+            </div>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Name</th>
+                        <th>Class</th>
+                        <th>Phone</th>
+                        <th>Email</th>
+                        <th>Address</th>
+                    </tr>
+                </thead>
+                <tbody>${rows}</tbody>
+            </table>
+        `;
+    }
+    
+    function updateTable(selectedClassId = '') {
+        container.innerHTML = html`<div class="card">${renderStudentsTable(selectedClassId)}</div>`;
+        
+        // Add event listener to the new filter element
+        const classFilter = container.querySelector('#classFilter');
+        classFilter?.addEventListener('change', (e) => {
+            updateTable(e.target.value);
+        });
+    }
+    
+    updateTable();
+    return container;
+});
+
+registerRoute('view-teachers', () => {
+    const rows = db.getAll('teachers').map(t => html`
         <tr>
-            <td>${s.firstName} ${s.lastName}</td>
-            <td>${className(s.classId)}</td>
-            <td>${s.phone || '-'}</td>
-            <td>${s.email || '-'}</td>
-            <td>${s.address || '-'}</td>
+            <td>${t.firstName} ${t.lastName}</td>
+            <td>${t.subject || '-'}</td>
+            <td>${t.phone || '-'}</td>
+            <td>${t.email || '-'}</td>
+            <td>${t.address || '-'}</td>
         </tr>
     `).join('');
     return table(html`
-        <h3 style="margin-top:0">Students (View Only)</h3>
+        <h3 style="margin-top:0">Teachers (View Only)</h3>
         <table>
             <thead>
                 <tr>
                     <th>Name</th>
-                    <th>Class</th>
+                    <th>Subject</th>
                     <th>Phone</th>
                     <th>Email</th>
                     <th>Address</th>
                 </tr>
             </thead>
-            <tbody>${rows}</tbody>
-        </table>
-    `);
-});
-
-registerRoute('view-teachers', () => {
-    const rows = db.getAll('teachers').map(t => html`<tr><td>${t.firstName} ${t.lastName}</td><td>${t.subject || '-'}</td></tr>`).join('');
-    return table(html`
-        <h3 style="margin-top:0">Teachers (View Only)</h3>
-        <table>
-            <thead><tr><th>Name</th><th>Subject</th></tr></thead>
             <tbody>${rows}</tbody>
         </table>
     `);

@@ -3,11 +3,11 @@ import { uid } from './utils.js';
 const STORAGE_KEY = 'sms:data:v1';
 
 function getDefaultData() {
-    const teacherId = '0001';
-    const classId = '0001';
+    const teacherId = '001';
+    const classId = '001';
     return {
         meta: { seq: { students: 2, teachers: 2, classes: 2 } },
-        students: [{ id: '0001', firstName: 'John', lastName: 'Doe', classId }],
+        students: [{ id: '001', firstName: 'John', lastName: 'Doe', classId }],
         teachers: [{ id: teacherId, firstName: 'Jane', lastName: 'Smith', subject: 'Math' }],
         classes: [{ id: classId, name: 'Grade 10 - A', teacherId }],
         attendance: [],

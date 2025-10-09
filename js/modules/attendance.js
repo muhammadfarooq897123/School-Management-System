@@ -55,13 +55,14 @@ function renderAttendance() {
         const selectedClassId = clsEl.value;
         const list = students.filter(s => s.classId === selectedClassId);
         const records = db.getAll('attendance').filter(a => a.date === dateEl.value && a.classId === selectedClassId);
+        console.log('Refreshing table for class:', selectedClassId, 'Students:', list.map(s => ({id: s.id, name: `${s.firstName} ${s.lastName}`})));
         tbody.innerHTML = list.map(s => {
             const rec = records.find(r => r.studentId === s.id);
             const status = rec?.status || 'present';
             return html`<tr>
                 <td>${s.firstName} ${s.lastName}</td>
                 <td>
-                    <select class="input" data-sid="${s.id}">
+                    <select class="input" data-student-id="${s.id}">
                         <option value="present" ${status==='present'?'selected':''}>Present</option>
                         <option value="absent" ${status==='absent'?'selected':''}>Absent</option>
                         <option value="late" ${status==='late'?'selected':''}>Late</option>
@@ -78,17 +79,29 @@ function renderAttendance() {
     save.addEventListener('click', () => {
         const selectedClassId = clsEl.value;
         const date = dateEl.value;
-        // remove old
-        const others = db.getAll('attendance').filter(a => !(a.date === date && a.classId === selectedClassId));
-        const newRecs = Array.from(tbody.querySelectorAll('select')).map(sel => ({
-            id: `${date}_${selectedClassId}_${sel.dataset.sid}`,
-            date,
-            classId: selectedClassId,
-            studentId: sel.dataset.sid,
-            status: sel.value
-        }));
+        
+        // Get all existing attendance records
+        const allAttendance = db.getAll('attendance');
+        
+        // Remove old records for this specific date and class
+        const others = allAttendance.filter(a => !(a.date === date && a.classId === selectedClassId));
+        
+        // Create new records for this date and class
+        const newRecs = Array.from(tbody.querySelectorAll('select')).map(sel => {
+            const studentId = sel.dataset.studentId;
+            console.log('Saving attendance for student ID:', studentId, 'Status:', sel.value);
+            return {
+                id: `${date}_${selectedClassId}_${studentId}`,
+                date,
+                classId: selectedClassId,
+                studentId: studentId,
+                status: sel.value
+            };
+        });
+        
+        // Replace all attendance records with the updated data
         db.replaceAll('attendance', [...others, ...newRecs]);
-        alert('Attendance saved');
+        window.dialogManager.success('Attendance saved successfully!');
     });
 
     return container;

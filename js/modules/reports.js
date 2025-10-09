@@ -182,8 +182,8 @@ registerRoute('report-grade-sheet', () => {
         } else {
             Array.from(bySubject.entries()).forEach(([subject, gradeList]) => {
                 gradeList.forEach((g, index) => {
-                    const s = students.find(x => x.id === g.studentId);
-                    const name = s ? `${s.firstName} ${s.lastName}` : '-';
+            const s = students.find(x => x.id === g.studentId);
+            const name = s ? `${s.firstName} ${s.lastName}` : '-';
                     const showSubject = index === 0; // Only show subject name for the first row of each subject
                     rows += `<tr>
                         <td>${showSubject ? subject : ''}</td>

@@ -7,6 +7,8 @@ function row(t) {
         <tr>
             <td>${t.firstName} ${t.lastName}</td>
             <td>${t.subject || '-'}</td>
+            <td>${t.phone || '-'}</td>
+            <td>${t.email || '-'}</td>
             <td class="table-actions">
                 <button class="btn" data-edit="${t.id}">Edit</button>
                 <button class="btn btn-danger" data-del="${t.id}">Delete</button>
@@ -39,6 +41,8 @@ function renderTeachers() {
                     <tr>
                         <th>Name</th>
                         <th>Subject</th>
+                        <th>Phone</th>
+                        <th>Email</th>
                         <th>Actions</th>
                     </tr>
                 </thead>
@@ -63,6 +67,23 @@ function renderTeachers() {
                 <div class="form-row">
                     <label>Subject</label>
                     <input name="subject" class="input" required>
+                </div>
+                <div class="form-row">
+                    <label>Contact Information</label>
+                    <div class="form-row inline">
+                        <div>
+                            <label>Phone</label>
+                            <input name="phone" class="input" placeholder="Teacher phone number">
+                        </div>
+                        <div>
+                            <label>Email</label>
+                            <input name="email" type="email" class="input" placeholder="Teacher email address">
+                        </div>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <label>Address</label>
+                    <input name="address" class="input" placeholder="Home address"></input>
                 </div>
                 <div style="display:flex; gap:8px; justify-content:flex-end;">
                     <button type="button" class="btn" id="cancel">Cancel</button>
@@ -92,8 +113,21 @@ function renderTeachers() {
         e.preventDefault();
         const fd = new FormData(form);
         const id = fd.get('id');
-        const data = { firstName: fd.get('firstName'), lastName: fd.get('lastName'), subject: fd.get('subject') };
-        if (id) db.update('teachers', id, data); else db.insert('teachers', data);
+        const data = { 
+            firstName: fd.get('firstName'), 
+            lastName: fd.get('lastName'), 
+            subject: fd.get('subject'),
+            phone: fd.get('phone'),
+            email: fd.get('email'),
+            address: fd.get('address')
+        };
+        if (id) {
+            db.update('teachers', id, data);
+            window.dialogManager.success('Teacher updated successfully!');
+        } else {
+            db.insert('teachers', data);
+            window.dialogManager.success('Teacher added successfully!');
+        }
         dlg.close();
         refresh(search.value);
     });
@@ -110,10 +144,17 @@ function renderTeachers() {
             form.elements.firstName.value = t.firstName;
             form.elements.lastName.value = t.lastName;
             form.elements.subject.value = t.subject || '';
+            form.elements.phone.value = t.phone || '';
+            form.elements.email.value = t.email || '';
+            form.elements.address.value = t.address || '';
             dlg.showModal();
         }
         if (delId) {
-            if (confirm('Delete this teacher?')) { db.delete('teachers', delId); refresh(search.value); }
+            window.dialogManager.confirm('Are you sure you want to delete this teacher? This action cannot be undone.', 'Delete Teacher', () => {
+                db.delete('teachers', delId);
+                refresh(search.value);
+                window.dialogManager.success('Teacher deleted successfully!');
+            });
         }
     });
 

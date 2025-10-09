@@ -92,7 +92,13 @@ function renderClasses() {
         const fd = new FormData(form);
         const id = fd.get('id');
         const data = { name: fd.get('name'), teacherId: fd.get('teacherId') || null };
-        if (id) db.update('classes', id, data); else db.insert('classes', data);
+        if (id) {
+            db.update('classes', id, data);
+            window.dialogManager.success('Class updated successfully!');
+        } else {
+            db.insert('classes', data);
+            window.dialogManager.success('Class added successfully!');
+        }
         dlg.close();
         refresh(search.value);
     });
@@ -111,7 +117,11 @@ function renderClasses() {
             dlg.showModal();
         }
         if (delId) {
-            if (confirm('Delete this class?')) { db.delete('classes', delId); refresh(search.value); }
+            window.dialogManager.confirm('Are you sure you want to delete this class? This will also remove all related attendance, grades, and timetable records.', 'Delete Class', () => {
+                db.delete('classes', delId);
+                refresh(search.value);
+                window.dialogManager.success('Class deleted successfully!');
+            });
         }
     });
 

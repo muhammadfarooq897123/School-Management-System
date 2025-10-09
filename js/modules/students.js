@@ -141,7 +141,13 @@ function renderStudents() {
             email: fd.get('email'),
             address: fd.get('address')
         };
-        if (id) db.update('students', id, data); else db.insert('students', data);
+        if (id) {
+            db.update('students', id, data);
+            window.dialogManager.success('Student updated successfully!');
+        } else {
+            db.insert('students', data);
+            window.dialogManager.success('Student added successfully!');
+        }
         dialog.close();
         refresh(search.value);
     });
@@ -164,10 +170,11 @@ function renderStudents() {
             dialog.showModal();
         }
         if (delId) {
-            if (confirm('Delete this student?')) {
+            window.dialogManager.confirm('Are you sure you want to delete this student? This action cannot be undone.', 'Delete Student', () => {
                 db.delete('students', delId);
                 refresh(search.value);
-            }
+                window.dialogManager.success('Student deleted successfully!');
+            });
         }
     });
 

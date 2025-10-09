@@ -78,7 +78,7 @@ function renderTeacherAttendance() {
             status: sel.value
         }));
         db.replaceAll('teacherAttendance', [...others, ...newRecs]);
-        alert('Teacher attendance saved');
+        window.dialogManager.success('Teacher attendance saved successfully!');
     });
 
     return container;

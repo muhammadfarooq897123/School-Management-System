@@ -184,7 +184,13 @@ registerRoute('report-student-performance', () => {
         const attendance = db.getAll('attendance')
             .filter(a => a.studentId === studentId)
             .reduce((acc, curr) => {
-                acc[curr.status] = (acc[curr.status] || 0) + 1;
+                // Use a unique key to avoid counting duplicates
+                const key = `${curr.studentId}_${curr.date}`;
+                if (!acc.processedDates || !acc.processedDates.has(key)) {
+                    acc[curr.status] = (acc[curr.status] || 0) + 1;
+                    if (!acc.processedDates) acc.processedDates = new Set();
+                    acc.processedDates.add(key);
+                }
                 return acc;
             }, { present: 0, absent: 0, late: 0 });
         
@@ -425,10 +431,17 @@ registerRoute('report-attendance-trends', () => {
         // Group attendance by date for the chart
         const attendanceByDate = filteredAttendance.reduce((acc, curr) => {
             if (!acc[curr.date]) {
-                acc[curr.date] = { present: 0, absent: 0, late: 0, total: 0 };
+                acc[curr.date] = { present: 0, absent: 0, late: 0, total: 0, students: new Set() };
             }
-            acc[curr.date][curr.status]++;
-            acc[curr.date].total++;
+            
+            // Only count each student once per date
+            const studentDateKey = `${curr.studentId}_${curr.date}`;
+            if (!acc[curr.date].students.has(studentDateKey)) {
+                acc[curr.date][curr.status]++;
+                acc[curr.date].total++;
+                acc[curr.date].students.add(studentDateKey);
+            }
+            
             return acc;
         }, {});
         
@@ -446,12 +459,18 @@ registerRoute('report-attendance-trends', () => {
                     present: 0,
                     absent: 0,
                     late: 0,
-                    total: 0
+                    total: 0,
+                    dates: new Set() // Track unique dates to avoid duplicates
                 };
             }
             
-            studentAttendance[a.studentId][a.status]++;
-            studentAttendance[a.studentId].total++;
+            // Only count if we haven't seen this date for this student before
+            const dateKey = `${a.studentId}_${a.date}`;
+            if (!studentAttendance[a.studentId].dates.has(dateKey)) {
+                studentAttendance[a.studentId][a.status]++;
+                studentAttendance[a.studentId].total++;
+                studentAttendance[a.studentId].dates.add(dateKey);
+            }
         });
         
         // Calculate percentages and sort by attendance rate
@@ -569,96 +588,105 @@ registerRoute('report-student-card', () => {
                 <label>Term/Period</label>
                 <input id="term" class="input" placeholder="e.g. Fall 2025" value="Fall 2025">
             </div>
+            <div>
+                <label>&nbsp;</label>
+                <button id="printAllClassBtn" class="btn">Print All (Selected Class)</button>
+            </div>
         </div>
         
-        <div id="reportCard" style="display:none; margin-top:20px; border:2px solid #d0d5dd; background-color: #ffffff; border-radius:12px; box-shadow:0 10px 30px rgba(0,0,0,0.15); overflow:hidden; color:#000;">
-            <!-- Header Section with gradient background - More compact -->
-            <div style="text-align:center; background: linear-gradient(45deg, #1a237e, #283593, #3949ab); color:white; padding:15px 20px; position:relative;">
-                <!-- School Emblem/Badge with golden border - Smaller -->
-                <div style="position:absolute; top:10px; left:10px; background: white; width:50px; height:50px; border-radius:50%; display:flex; align-items:center; justify-content:center; box-shadow: 0 3px 6px rgba(0,0,0,0.3); border:2px solid #ffd700;">
-                    <img src="assets/logo.svg" alt="School logo" width="35" height="35">
+        <div id="reportCard" style="display:none; margin-top:18px; border:1px solid #d0d5dd; background-color: #ffffff; border-radius:12px; box-shadow:0 8px 25px rgba(0,0,0,0.15); overflow:hidden; color:#000; max-width:920px; margin-left:auto; margin-right:auto;">
+            <!-- Header Section with gradient background - Readable compact -->
+            <div style="text-align:center; background: linear-gradient(45deg, #1a237e, #283593, #3949ab); color:white; padding:16px 22px; position:relative;">
+                <!-- School Emblem/Badge with golden border - Readable -->
+                <div style="position:absolute; top:10px; left:15px; background: white; width:45px; height:45px; border-radius:50%; display:flex; align-items:center; justify-content:center; box-shadow: 0 3px 8px rgba(0,0,0,0.3); border:2px solid #ffd700;">
+                    <img src="assets/logo.svg" alt="School logo" width="32" height="32">
                 </div>
                 
-                <!-- Title Section - More compact -->
+                <!-- Title Section - Readable compact -->
                 <div style="padding:0 50px;">
-                    <h2 style="margin:0; text-transform:uppercase; letter-spacing:1px; font-size:20px; font-weight:800; text-shadow: 0 2px 4px rgba(0,0,0,0.3); color:#ffffff;">STUDENT REPORT CARD</h2>
-                    <div style="font-size:16px; margin-top:4px; font-weight:500; color:#ffffff;" id="schoolName">The Royal School System</div>
-                    <div style="margin-top:4px; font-size:13px; opacity:0.9; color:#ffffff;" id="termDisplay"></div>
+                    <h2 style="margin:0; text-transform:uppercase; letter-spacing:1px; font-size:26px; font-weight:800; text-shadow: 0 2px 4px rgba(0,0,0,0.3); color:#ffffff;">STUDENT REPORT CARD</h2>
+                    <div style="font-size:20px; margin-top:4px; font-weight:500; color:#ffffff;" id="schoolName">The Royal School System</div>
+                    <div style="margin-top:4px; font-size:18px; opacity:0.9; color:#ffffff;" id="termDisplay"></div>
                 </div>
             </div>
             
-            <!-- Student Information Section - More compact -->
-            <div style="padding:15px 20px 5px 20px;">
-                <div style="display:flex; justify-content:space-between; margin-bottom:10px; padding:10px; border-radius:6px; background:#f0f4ff; border-left:4px solid #3949ab;">
+            <!-- Student Information Section - Readable compact -->
+            <div style="padding:14px 18px 6px 18px;">
+                <div style="display:flex; justify-content:space-between; margin-bottom:8px; padding:8px; border-radius:8px; background:#f0f4ff; border-left:4px solid #3949ab;">
                     <div>
-                            <div style="margin-bottom:4px;"><span style="color:#333; font-size:13px; font-weight:500;">Student Name:</span> <span style="font-weight:600; font-size:14px; color:#000;" id="studentName"></span></div>
-                            <div style="margin-bottom:4px;"><span style="color:#333; font-size:13px; font-weight:500;">Class:</span> <span style="font-weight:600; font-size:14px; color:#000;" id="className"></span></div>
-                            <div style="margin-bottom:4px;"><span style="color:#333; font-size:13px; font-weight:500;">Contact:</span> <span style="font-weight:600; font-size:14px; color:#000;" id="studentPhone"></span></div>
+                            <div style="margin-bottom:4px;"><span style="color:#333; font-size:16px; font-weight:500;">Student Name:</span> <span style="font-weight:600; font-size:18px; color:#000;" id="studentName"></span></div>
+                            <div style="margin-bottom:4px;"><span style="color:#333; font-size:16px; font-weight:500;">Class:</span> <span style="font-weight:600; font-size:18px; color:#000;" id="className"></span></div>
+                            <div style="margin-bottom:4px;"><span style="color:#333; font-size:16px; font-weight:500;">Contact:</span> <span style="font-weight:600; font-size:18px; color:#000;" id="studentPhone"></span></div>
                         </div>
                         <div>
-                            <div style="margin-bottom:4px;"><span style="color:#333; font-size:13px; font-weight:500;">Date:</span> <span style="font-weight:600; font-size:14px; color:#000;">${formattedDate}</span></div>
-                            <div style="margin-bottom:4px;"><span style="color:#333; font-size:13px; font-weight:500;">Roll No:</span> <span style="font-weight:600; font-size:14px; color:#000;" id="rollNo"></span></div>
-                            <div><span style="color:#333; font-size:13px; font-weight:500;">Email:</span> <span style="font-weight:600; font-size:14px; color:#000;" id="studentEmail"></span></div>
+                            <div style="margin-bottom:4px;"><span style="color:#333; font-size:16px; font-weight:500;">Date:</span> <span style="font-weight:600; font-size:18px; color:#000;">${formattedDate}</span></div>
+                            <div style="margin-bottom:4px;"><span style="color:#333; font-size:16px; font-weight:500;">Roll No:</span> <span style="font-weight:600; font-size:18px; color:#000;" id="rollNo"></span></div>
+                            <div><span style="color:#333; font-size:16px; font-weight:500;">Email:</span> <span style="font-weight:600; font-size:18px; color:#000;" id="studentEmail"></span></div>
                     </div>
                 </div>
             
-            <div style="display:flex; justify-content:flex-end; margin-bottom:8px;">
+            <div style="display:flex; justify-content:flex-end; margin-bottom:6px;">
                 <label style="display:flex; align-items:center; gap:5px; background:#f0f7ff; border-radius:16px; padding:4px 10px; border:1px solid #d0e1fd;">
                     <input type="checkbox" id="manualGradesToggle"> 
-                    <span style="font-size:12px; color:#1a56db; font-weight:500;">Manual grades</span>
+                    <span style="font-size:15px; color:#1a56db; font-weight:500;">Manual grades</span>
                 </label>
             </div>
             
-            <!-- Academic Performance Table - More compact -->
-            <div style="background:white; border-radius:6px; border:1px solid #d0d5dd; overflow:hidden; margin-bottom:15px;">
-                <div style="background:#f8faff; padding:8px 12px; border-bottom:1px solid #d0d5dd;">
-                    <h3 style="margin:0; color:#3949ab; font-size:14px; font-weight:600;">Academic Performance</h3>
+            <!-- Academic Performance Table - Readable compact -->
+            <div style="background:white; border-radius:8px; border:1px solid #d0d5dd; overflow:hidden; margin-bottom:12px;">
+                <div style="background:#f8faff; padding:6px 10px; border-bottom:1px solid #d0d5dd;">
+                    <h3 style="margin:0; color:#3949ab; font-size:18px; font-weight:600;">Academic Performance</h3>
                 </div>
                 
                 <table style="width:100%; border-collapse:collapse; color:#333;">
                     <thead>
                         <tr style="background:#eef1f8;">
-                            <th style="width:25%; padding:8px 10px; text-align:left; border-bottom:2px solid #c7d1e6; color:#333; font-weight:600; font-size:12px;">Subject</th>
-                            <th style="padding:8px 10px; text-align:left; border-bottom:2px solid #c7d1e6; color:#333; font-weight:600; font-size:12px;">Exam</th>
-                            <th style="padding:8px 10px; text-align:center; border-bottom:2px solid #c7d1e6; color:#333; font-weight:600; font-size:12px;">Obtained</th>
-                            <th style="padding:8px 10px; text-align:center; border-bottom:2px solid #c7d1e6; color:#333; font-weight:600; font-size:12px;">Total</th>
-                            <th style="padding:8px 10px; text-align:center; border-bottom:2px solid #c7d1e6; color:#333; font-weight:600; font-size:12px;">%</th>
-                            <th style="padding:8px 10px; text-align:center; border-bottom:2px solid #c7d1e6; color:#333; font-weight:600; font-size:12px;">Grade</th>
+                            <th style="width:25%; padding:8px 10px; text-align:left; border-bottom:2px solid #c7d1e6; color:#333; font-weight:600; font-size:16px;">Subject</th>
+                            <th style="padding:8px 10px; text-align:left; border-bottom:2px solid #c7d1e6; color:#333; font-weight:600; font-size:16px;">Exam</th>
+                            <th style="padding:8px 10px; text-align:center; border-bottom:2px solid #c7d1e6; color:#333; font-weight:600; font-size:16px;">Obtained</th>
+                            <th style="padding:8px 10px; text-align:center; border-bottom:2px solid #c7d1e6; color:#333; font-weight:600; font-size:16px;">Total</th>
+                            <th style="padding:8px 10px; text-align:center; border-bottom:2px solid #c7d1e6; color:#333; font-weight:600; font-size:16px;">%</th>
+                            <th style="padding:8px 10px; text-align:center; border-bottom:2px solid #c7d1e6; color:#333; font-weight:600; font-size:16px;">Grade</th>
                         </tr>
                     </thead>
                     <tbody id="gradesTable"></tbody>
                     <tfoot>
+                        <tr style="background:#f7f9fe;">
+                            <td colspan="4" style="text-align:right; font-weight:600; padding:8px 10px; border-top:2px solid #c7d1e6; color:#333; font-size:12px;">Total Obtained / Total Marks:</td>
+                            <td style="text-align:center; font-weight:700; padding:8px 10px; border-top:2px solid #c7d1e6; color:#1f2937; font-size:13px;" id="totalObtainedCell">0</td>
+                            <td style="text-align:center; font-weight:700; padding:8px 10px; border-top:2px solid #c7d1e6; color:#1f2937; font-size:13px;" id="totalMarksCell">0</td>
+                        </tr>
                         <tr style="background:#eef1f8;">
                             <td colspan="4" style="text-align:right; font-weight:600; padding:8px 10px; border-top:2px solid #c7d1e6; color:#333; font-size:12px;">Overall Average:</td>
                             <td style="text-align:center; font-weight:600; padding:8px 10px; border-top:2px solid #c7d1e6; color:#333; font-size:12px;" id="overallAvgCell"></td>
                             <td style="text-align:center; font-weight:600; padding:8px 10px; border-top:2px solid #c7d1e6; color:#333;" id="overallGradeCell">
                                 <span id="autoGrade" style="font-size:14px; font-weight:700;"></span>
-                                <input type="text" id="manualOverallGrade" class="input" style="display:none; width:40px; text-align:center; font-weight:700; color:#333; background:white; border:1px solid #c7d1e6;" maxlength="2">
+                                <input type="text" id="manualOverallGrade" class="input" style="display:none; width:50px; text-align:center; font-weight:700; color:#333; background:white; border:1px solid #c7d1e6; font-size:16px;" maxlength="2">
                             </td>
                         </tr>
                     </tfoot>
                 </table>
             </div>
             
-            <!-- Remarks and Signatures Section - More compact -->
-            <div style="display:flex; justify-content:space-between; margin-top:15px; margin-bottom:15px; gap:10px;">
+            <!-- Remarks and Signatures Section - Readable compact -->
+            <div style="display:flex; justify-content:space-between; margin-top:12px; margin-bottom:12px; gap:10px;">
                 <div style="flex:1; background:white; border-radius:6px; padding:8px; border:1px solid #d0d5dd;">
-                    <div style="font-weight:600; color:#3949ab; margin-bottom:5px; border-bottom:1px solid #d0d5dd; padding-bottom:5px; font-size:12px;">Teacher's Remarks:</div>
-                    <div style="height:40px; border-bottom:1px dashed #ccc; margin-bottom:10px;"></div>
+                    <div style="font-weight:600; color:#3949ab; margin-bottom:4px; border-bottom:1px solid #d0d5dd; padding-bottom:4px; font-size:12px;">Teacher's Remarks:</div>
+                    <div style="height:35px; border-bottom:1px dashed #ccc; margin-bottom:8px;"></div>
                     <div style="width:70%; margin:0 auto; border-bottom:1px solid #000;"></div>
-                    <div style="text-align:center; margin-top:3px; font-size:11px; color:#333;">Teacher's Signature</div>
+                    <div style="text-align:center; margin-top:3px; font-size:10px; color:#333;">Teacher's Signature</div>
                 </div>
                 <div style="flex:1; background:white; border-radius:6px; padding:8px; border:1px solid #d0d5dd;">
-                    <div style="font-weight:600; color:#3949ab; margin-bottom:5px; border-bottom:1px solid #d0d5dd; padding-bottom:5px; font-size:12px;">Parent's Remarks:</div>
-                    <div style="height:40px; border-bottom:1px dashed #ccc; margin-bottom:10px;"></div>
+                    <div style="font-weight:600; color:#3949ab; margin-bottom:4px; border-bottom:1px solid #d0d5dd; padding-bottom:4px; font-size:12px;">Parent's Remarks:</div>
+                    <div style="height:35px; border-bottom:1px dashed #ccc; margin-bottom:8px;"></div>
                     <div style="width:70%; margin:0 auto; border-bottom:1px solid #000;"></div>
-                    <div style="text-align:center; margin-top:3px; font-size:11px; color:#333;">Parent's Signature</div>
+                    <div style="text-align:center; margin-top:3px; font-size:10px; color:#333;">Parent's Signature</div>
                 </div>
             </div>
             
-            <!-- Footer Section - More compact -->
+            <!-- Footer Section - Readable compact -->
             <div style="text-align:center; padding:8px; background:#f5f7fa; border-radius:6px; border:1px solid #d0d5dd;">
-                <div style="font-style:italic; color:#333; font-size:10px;">
+                <div style="font-style:italic; color:#333; font-size:11px;">
                     <span style="font-weight:600; color:#3949ab;">The Royal School System</span> - This is a computer-generated report.
                 </div>
             </div>
@@ -668,6 +696,7 @@ registerRoute('report-student-card', () => {
             <img src="assets/logo.svg" alt="School logo" width="60" height="60" style="display:block; margin:0 auto 15px auto; opacity:0.6;">
             <div style="font-size:16px; font-weight:500;">Please select a class and student to view the report card.</div>
         </div>
+        <div id="batchCards" style="display:none; margin-top:20px;"></div>
     `;
     
     const el = wrapPrintable({ 
@@ -675,11 +704,209 @@ registerRoute('report-student-card', () => {
         body
     });
     
+    // Add print-specific CSS for attendance sheet
+    const attendancePrintStyle = document.createElement('style');
+    attendancePrintStyle.textContent = `
+        @media print {
+            .attendance-sheet {
+                max-width: 100% !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                box-shadow: none !important;
+                border: 1px solid #000 !important;
+                font-size: 9px !important;
+                page-break-inside: avoid !important;
+            }
+            
+            .attendance-sheet h2 {
+                font-size: 12px !important;
+                margin: 0 !important;
+                padding: 2px 0 !important;
+            }
+            
+            .attendance-sheet table {
+                font-size: 7px !important;
+            }
+            
+            .attendance-sheet th, .attendance-sheet td {
+                padding: 1px 1px !important;
+                font-size: 7px !important;
+            }
+            
+            .attendance-sheet th {
+                min-width: 20px !important;
+            }
+            
+            .attendance-sheet .student-name {
+                min-width: 70px !important;
+            }
+            
+            .attendance-sheet span {
+                width: 14px !important;
+                height: 14px !important;
+                line-height: 14px !important;
+                font-size: 7px !important;
+            }
+            
+            /* Force single page */
+            @page {
+                margin: 0.08in;
+                size: A4 landscape;
+            }
+            
+            body {
+                font-size: 9px !important;
+                line-height: 1.15 !important;
+            }
+            
+            /* Ensure single page by reducing spacing if needed */
+            @media print and (max-height: 8in) {
+                .attendance-sheet {
+                    font-size: 8px !important;
+                }
+                
+                .attendance-sheet h2 {
+                    font-size: 10px !important;
+                    padding: 2px 0 !important;
+                }
+                
+                .attendance-sheet table {
+                    font-size: 6px !important;
+                }
+                
+                .attendance-sheet th, .attendance-sheet td {
+                    padding: 1px 1px !important;
+                    font-size: 6px !important;
+                }
+                
+                .attendance-sheet th {
+                    min-width: 18px !important;
+                }
+                
+                .attendance-sheet span {
+                    width: 12px !important;
+                    height: 12px !important;
+                    line-height: 12px !important;
+                    font-size: 6px !important;
+                }
+            }
+        }
+    `;
+    document.head.appendChild(attendancePrintStyle);
+    const printStyle = document.createElement('style');
+    printStyle.textContent = `
+        @media print {
+            #reportCard, .report-card {
+                max-width: 100% !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                box-shadow: none !important;
+                border: 1px solid #000 !important;
+                font-size: 14px !important;
+                page-break-inside: avoid !important;
+                break-inside: avoid !important;
+            }
+            
+            #reportCard h2, .report-card h2 {
+                font-size: 20px !important;
+                margin: 0 !important;
+                padding: 6px 0 !important;
+            }
+            
+            #reportCard .form-row, .report-card .form-row {
+                margin-bottom: 10px !important;
+            }
+            
+            #reportCard table, .report-card table {
+                font-size: 12px !important;
+            }
+            
+            #reportCard th, #reportCard td, .report-card th, .report-card td {
+                padding: 3px 5px !important;
+                font-size: 12px !important;
+            }
+            
+            #reportCard .auto-grade, .report-card .auto-grade {
+                font-size: 13px !important;
+                padding: 2px 5px !important;
+            }
+            
+            #reportCard .manual-grade, .report-card .manual-grade {
+                font-size: 13px !important;
+                width: 35px !important;
+            }
+            
+            #reportCard .remarks-section, .report-card .remarks-section {
+                margin-top: 6px !important;
+                margin-bottom: 6px !important;
+            }
+            
+            #reportCard .remarks-section div, .report-card .remarks-section div {
+                padding: 3px !important;
+                font-size: 11px !important;
+            }
+            
+            #reportCard .remarks-section div div, .report-card .remarks-section div div {
+                height: 20px !important;
+                margin-bottom: 3px !important;
+            }
+            
+            #reportCard .footer-section, .report-card .footer-section {
+                padding: 3px !important;
+                font-size: 11px !important;
+            }
+            
+            /* Force single page with readable fonts */
+            @page {
+                margin: 0.3in;
+                size: A4;
+            }
+            
+            body {
+                font-size: 14px !important;
+                line-height: 1.3 !important;
+            }
+            
+            /* Ensure single page by reducing spacing if needed */
+            @media print and (max-height: 11in) {
+                #reportCard, .report-card {
+                    font-size: 13px !important;
+                }
+                
+                #reportCard h2, .report-card h2 {
+                    font-size: 18px !important;
+                    padding: 4px 0 !important;
+                }
+                
+                #reportCard table, .report-card table {
+                    font-size: 11px !important;
+                }
+                
+                #reportCard th, #reportCard td, .report-card th, .report-card td {
+                    padding: 2px 4px !important;
+                    font-size: 11px !important;
+                }
+                
+                #reportCard .auto-grade, .report-card .auto-grade {
+                    font-size: 11px !important;
+                    padding: 1px 4px !important;
+                }
+                
+                #reportCard .remarks-section div div, .report-card .remarks-section div div {
+                    height: 18px !important;
+                }
+            }
+            .page-break { page-break-after: always; break-after: page; }
+        }
+    `;
+    document.head.appendChild(printStyle);
+    
     const clsEl = el.querySelector('#cls');
     const studentEl = el.querySelector('#student');
     const termEl = el.querySelector('#term');
     const reportCard = el.querySelector('#reportCard');
     const noStudentSelected = el.querySelector('#noStudentSelected');
+    const batchCards = el.querySelector('#batchCards');
     const gradesTable = el.querySelector('#gradesTable');
     const studentNameEl = el.querySelector('#studentName');
     const classNameEl = el.querySelector('#className');
@@ -688,6 +915,8 @@ registerRoute('report-student-card', () => {
     const studentEmailEl = el.querySelector('#studentEmail');
     const termDisplayEl = el.querySelector('#termDisplay');
     const overallAvgCell = el.querySelector('#overallAvgCell');
+    const totalObtainedCell = el.querySelector('#totalObtainedCell');
+    const totalMarksCell = el.querySelector('#totalMarksCell');
     const autoGradeEl = el.querySelector('#autoGrade');
     const manualOverallGradeEl = el.querySelector('#manualOverallGrade');
     const manualGradesToggle = el.querySelector('#manualGradesToggle');
@@ -751,6 +980,8 @@ registerRoute('report-student-card', () => {
         // Generate table rows
         let totalPercentage = 0;
         let subjectCount = 0;
+        let grandObtained = 0;
+        let grandTotal = 0;
         let rows = '';
         
         if (Object.keys(subjectGrades).length === 0) {
@@ -759,6 +990,8 @@ registerRoute('report-student-card', () => {
             Object.entries(subjectGrades).forEach(([subject, subjectGradeList]) => {
                 subjectGradeList.forEach((g, index) => {
                     const percentage = g.total > 0 ? Math.round((g.obtained / g.total) * 100) : 0;
+                    grandObtained += Number(g.obtained || 0);
+                    grandTotal += Number(g.total || 0);
                     const letterGrade = getLetterGrade(percentage);
                     
                     // Track for overall average
@@ -776,17 +1009,17 @@ registerRoute('report-student-card', () => {
                     else gradeColor = '#ef4444'; // Red for F
                     
                     rows += `<tr style="${index % 2 === 0 ? 'background:#fcfcff;' : 'background:#ffffff;'}">
-                        <td style="padding:6px 10px; border-bottom:1px solid #d0d5dd; font-weight:${index === 0 ? '600' : '400'}; color:${index === 0 ? '#3949ab' : '#333'}; font-size:12px;">
+                        <td style="padding:5px 8px; border-bottom:1px solid #d0d5dd; font-weight:${index === 0 ? '600' : '400'}; color:${index === 0 ? '#3949ab' : '#333'}; font-size:16px;">
                             ${index === 0 ? subject : ''}
                         </td>
-                        <td style="padding:6px 10px; border-bottom:1px solid #d0d5dd; color:#333; font-size:12px;">${g.exam || '-'}</td>
-                        <td style="padding:6px 10px; border-bottom:1px solid #d0d5dd; text-align:center; font-weight:500; color:#333; font-size:12px;">${g.obtained}</td>
-                        <td style="padding:6px 10px; border-bottom:1px solid #d0d5dd; text-align:center; color:#333; font-size:12px;">${g.total}</td>
-                        <td style="padding:6px 10px; border-bottom:1px solid #d0d5dd; text-align:center; color:#333; font-size:12px;">${percentage}%</td>
-                        <td class="grade-cell" style="padding:6px 10px; border-bottom:1px solid #d0d5dd; text-align:center;">
-                            <span class="auto-grade" style="display:inline-block; min-width:24px; background:${gradeColor}; color:white; border-radius:3px; padding:1px 5px; font-weight:700; font-size:12px;">${letterGrade}</span>
+                        <td style="padding:5px 8px; border-bottom:1px solid #d0d5dd; color:#333; font-size:16px;">${g.exam || '-'}</td>
+                        <td style="padding:5px 8px; border-bottom:1px solid #d0d5dd; text-align:center; font-weight:500; color:#333; font-size:16px;">${g.obtained}</td>
+                        <td style="padding:5px 8px; border-bottom:1px solid #d0d5dd; text-align:center; color:#333; font-size:16px;">${g.total}</td>
+                        <td style="padding:5px 8px; border-bottom:1px solid #d0d5dd; text-align:center; color:#333; font-size:16px;">${percentage}%</td>
+                        <td class="grade-cell" style="padding:5px 8px; border-bottom:1px solid #d0d5dd; text-align:center;">
+                            <span class="auto-grade" style="display:inline-block; min-width:32px; background:${gradeColor}; color:white; border-radius:4px; padding:4px 8px; font-weight:700; font-size:18px;">${letterGrade}</span>
                             <input type="text" class="manual-grade input" 
-                                style="display:none; width:35px; text-align:center; font-weight:600; background:white; color:#333; border:1px solid #c7d1e6; font-size:12px;" 
+                                style="display:none; width:45px; text-align:center; font-weight:600; background:white; color:#333; border:1px solid #c7d1e6; font-size:18px;" 
                                 data-subject="${subject}" 
                                 data-exam="${g.exam || ''}" 
                                 data-auto="${letterGrade}" 
@@ -796,13 +1029,13 @@ registerRoute('report-student-card', () => {
                 });
                 
                 // Add a spacer row between subjects
-                rows += '<tr><td colspan="6" style="border:none; height:8px;"></td></tr>';
+                rows += '<tr><td colspan="6" style="border:none; height:6px;"></td></tr>';
             });
         }
         
         gradesTable.innerHTML = rows;
         
-        // Calculate and display overall average
+        // Calculate and display totals and overall average
         if (subjectCount > 0) {
             const overallAvg = Math.round(totalPercentage / subjectCount);
             const overallGrade = getLetterGrade(overallAvg);
@@ -816,7 +1049,9 @@ registerRoute('report-student-card', () => {
             else gradeColor = '#ef4444'; // Red for F
             
             overallAvgCell.textContent = `${overallAvg}%`;
-            autoGradeEl.innerHTML = `<span style="display:inline-block; min-width:35px; background:${gradeColor}; color:white; border-radius:4px; padding:3px 10px; font-weight:700; font-size:16px;">${overallGrade}</span>`;
+            if (totalObtainedCell) totalObtainedCell.textContent = `${grandObtained}`;
+            if (totalMarksCell) totalMarksCell.textContent = `${grandTotal}`;
+            autoGradeEl.innerHTML = `<span style="display:inline-block; min-width:45px; background:${gradeColor}; color:white; border-radius:5px; padding:6px 12px; font-weight:700; font-size:22px;">${overallGrade}</span>`;
             manualOverallGradeEl.value = overallGrade;
             manualOverallGradeEl.dataset.auto = overallGrade;
         } else {
@@ -824,6 +1059,99 @@ registerRoute('report-student-card', () => {
             autoGradeEl.textContent = '-';
             manualOverallGradeEl.value = '';
         }
+    }
+
+    function getReportCardHTMLForStudent(studentId, classId, term) {
+        const student = students.find(s => s.id === studentId);
+        const className = classes.find(c => c.id === classId)?.name || '-';
+        const name = student ? `${student.firstName} ${student.lastName}` : '-';
+        const phone = student?.phone || '-';
+        const email = student?.email || '-';
+        const roll = student?.id || '-';
+        const studentGrades = grades.filter(g => g.studentId === studentId && g.classId === classId);
+        const subjectGrades = {};
+        studentGrades.forEach(g => { if (!g.subject) return; (subjectGrades[g.subject] ||= []).push(g); });
+        let totalPct = 0, count = 0, grandObtained = 0, grandTotal = 0;
+        const rows = Object.keys(subjectGrades).length === 0 ? '<tr><td colspan="6" style="text-align:center;">No grades available for this student</td></tr>' : Object.entries(subjectGrades).map(([subject, list]) => list.map((g, idx) => {
+            const pct = g.total > 0 ? Math.round((g.obtained / g.total) * 100) : 0;
+            totalPct += pct; count++;
+            grandObtained += Number(g.obtained || 0);
+            grandTotal += Number(g.total || 0);
+            const letter = getLetterGrade(pct);
+            let color = '#ef4444';
+            if (letter === 'A+' || letter === 'A') color = '#10b981'; else if (letter === 'B') color = '#3b82f6'; else if (letter === 'C') color = '#f59e0b'; else if (letter === 'D') color = '#ef4444';
+            return `<tr style="${idx % 2 === 0 ? 'background:#fcfcff;' : 'background:#ffffff;'}">
+                <td style="padding:5px 8px; border-bottom:1px solid #d0d5dd; font-weight:${idx === 0 ? '600' : '400'}; color:${idx === 0 ? '#3949ab' : '#333'}; font-size:16px;">${idx === 0 ? subject : ''}</td>
+                <td style="padding:5px 8px; border-bottom:1px solid #d0d5dd; color:#333; font-size:16px;">${g.exam || '-'}</td>
+                <td style="padding:5px 8px; border-bottom:1px solid #d0d5dd; text-align:center; font-weight:500; color:#333; font-size:16px;">${g.obtained}</td>
+                <td style="padding:5px 8px; border-bottom:1px solid #d0d5dd; text-align:center; color:#333; font-size:16px;">${g.total}</td>
+                <td style="padding:5px 8px; border-bottom:1px solid #d0d5dd; text-align:center; color:#333; font-size:16px;">${pct}%</td>
+                <td class="grade-cell" style="padding:5px 8px; border-bottom:1px solid #d0d5dd; text-align:center;"><span class="auto-grade" style="display:inline-block; min-width:32px; background:${color}; color:white; border-radius:4px; padding:4px 8px; font-weight:700; font-size:18px;">${letter}</span></td>
+            </tr>`;
+        }).concat('<tr><td colspan="6" style="border:none; height:6px;"></td></tr>').join('')).join('');
+        const overall = count > 0 ? Math.round(totalPct / count) : 0;
+        const overallLetter = getLetterGrade(overall);
+        let overallColor = '#ef4444';
+        if (overallLetter === 'A+' || overallLetter === 'A') overallColor = '#10b981'; else if (overallLetter === 'B') overallColor = '#3b82f6'; else if (overallLetter === 'C') overallColor = '#f59e0b';
+        return `
+        <div class="report-card" style="display:block; margin-top:18px; border:1px solid #d0d5dd; background-color: #ffffff; border-radius:12px; box-shadow:0 8px 25px rgba(0,0,0,0.15); overflow:hidden; color:#000; max-width:920px; margin-left:auto; margin-right:auto;">
+            <div style="text-align:center; background: linear-gradient(45deg, #1a237e, #283593, #3949ab); color:white; padding:16px 22px; position:relative;">
+                <div style="position:absolute; top:10px; left:15px; background: white; width:45px; height:45px; border-radius:50%; display:flex; align-items:center; justify-content:center; box-shadow: 0 3px 8px rgba(0,0,0,0.3); border:2px solid #ffd700;">
+                    <img src="assets/logo.svg" alt="School logo" width="32" height="32">
+                </div>
+                <div style="padding:0 50px;">
+                    <h2 style="margin:0; text-transform:uppercase; letter-spacing:1px; font-size:26px; font-weight:800; text-shadow: 0 2px 4px rgba(0,0,0,0.3); color:#ffffff;">STUDENT REPORT CARD</h2>
+                    <div style="font-size:20px; margin-top:4px; font-weight:500; color:#ffffff;" id="schoolName">The Royal School System</div>
+                    <div style="margin-top:4px; font-size:18px; opacity:0.9; color:#ffffff;">${term}</div>
+                </div>
+            </div>
+            <div style="padding:14px 18px 6px 18px;">
+                <div style="display:flex; justify-content:space-between; margin-bottom:8px; padding:8px; border-radius:8px; background:#f0f4ff; border-left:4px solid #3949ab;">
+                    <div>
+                        <div style="margin-bottom:4px;"><span style="color:#333; font-size:16px; font-weight:500;">Student Name:</span> <span style="font-weight:600; font-size:18px; color:#000;">${name}</span></div>
+                        <div style="margin-bottom:4px;"><span style="color:#333; font-size:16px; font-weight:500;">Class:</span> <span style="font-weight:600; font-size:18px; color:#000;">${className}</span></div>
+                        <div style="margin-bottom:4px;"><span style="color:#333; font-size:16px; font-weight:500;">Contact:</span> <span style="font-weight:600; font-size:18px; color:#000;">${phone}</span></div>
+                    </div>
+                    <div>
+                        <div style="margin-bottom:4px;"><span style="color:#333; font-size:16px; font-weight:500;">Date:</span> <span style="font-weight:600; font-size:18px; color:#000;">${formattedDate}</span></div>
+                        <div style="margin-bottom:4px;"><span style="color:#333; font-size:16px; font-weight:500;">Roll No:</span> <span style="font-weight:600; font-size:18px; color:#000;">${roll}</span></div>
+                        <div><span style="color:#333; font-size:16px; font-weight:500;">Email:</span> <span style="font-weight:600; font-size:18px; color:#000;">${email}</span></div>
+                    </div>
+                </div>
+                <div style="background:white; border-radius:8px; border:1px solid #d0d5dd; overflow:hidden; margin-bottom:12px;">
+                    <div style="background:#f8faff; padding:6px 10px; border-bottom:1px solid #d0d5dd;"><h3 style="margin:0; color:#3949ab; font-size:18px; font-weight:600;">Academic Performance</h3></div>
+                    <table style="width:100%; border-collapse:collapse; color:#333;">
+                        <thead>
+                            <tr style="background:#eef1f8;"><th style="width:25%; padding:8px 10px; text-align:left; border-bottom:2px solid #c7d1e6; color:#333; font-weight:600; font-size:16px;">Subject</th><th style="padding:8px 10px; text-align:left; border-bottom:2px solid #c7d1e6; color:#333; font-weight:600; font-size:16px;">Exam</th><th style="padding:8px 10px; text-align:center; border-bottom:2px solid #c7d1e6; color:#333; font-weight:600; font-size:16px;">Obtained</th><th style="padding:8px 10px; text-align:center; border-bottom:2px solid #c7d1e6; color:#333; font-weight:600; font-size:16px;">Total</th><th style="padding:8px 10px; text-align:center; border-bottom:2px solid #c7d1e6; color:#333; font-weight:600; font-size:16px;">%</th><th style="padding:8px 10px; text-align:center; border-bottom:2px solid #c7d1e6; color:#333; font-weight:600; font-size:16px;">Grade</th></tr>
+                        </thead>
+                        <tbody>${rows}</tbody>
+                        <tfoot>
+                            <tr style="background:#f7f9fe;"><td colspan="4" style="text-align:right; font-weight:600; padding:8px 10px; border-top:2px solid #c7d1e6; color:#333; font-size:12px;">Total Obtained / Total Marks:</td><td style="text-align:center; font-weight:700; padding:8px 10px; border-top:2px solid #c7d1e6; color:#1f2937; font-size:13px;">${grandObtained}</td><td style="text-align:center; font-weight:700; padding:8px 10px; border-top:2px solid #c7d1e6; color:#1f2937; font-size:13px;">${grandTotal}</td></tr>
+                            <tr style="background:#eef1f8;"><td colspan="4" style="text-align:right; font-weight:600; padding:8px 10px; border-top:2px solid #c7d1e6; color:#333; font-size:12px;">Overall Average:</td><td style="text-align:center; font-weight:600; padding:8px 10px; border-top:2px solid #c7d1e6; color:#333; font-size:12px;">${overall}%</td><td style="text-align:center; font-weight:600; padding:8px 10px; border-top:2px solid #c7d1e6; color:#333;"><span class="auto-grade" style="display:inline-block; min-width:45px; background:${overallColor}; color:white; border-radius:5px; padding:6px 12px; font-weight:700; font-size:22px;">${overallLetter}</span></td></tr>
+                        </tfoot>
+                    </table>
+                </div>
+                <div style="display:flex; justify-content:space-between; margin-top:12px; margin-bottom:12px; gap:10px;" class="remarks-section">
+                    <div style="flex:1; background:white; border-radius:6px; padding:8px; border:1px solid #d0d5dd;"><div style="font-weight:600; color:#3949ab; margin-bottom:4px; border-bottom:1px solid #d0d5dd; padding-bottom:4px; font-size:12px;">Teacher's Remarks:</div><div style="height:35px; border-bottom:1px dashed #ccc; margin-bottom:8px;"></div><div style="width:70%; margin:0 auto; border-bottom:1px solid #000;"></div><div style="text-align:center; margin-top:3px; font-size:10px; color:#333;">Teacher's Signature</div></div>
+                    <div style="flex:1; background:white; border-radius:6px; padding:8px; border:1px solid #d0d5dd;"><div style="font-weight:600; color:#3949ab; margin-bottom:4px; border-bottom:1px solid #d0d5dd; padding-bottom:4px; font-size:12px;">Parent's Remarks:</div><div style="height:35px; border-bottom:1px dashed #ccc; margin-bottom:8px;"></div><div style="width:70%; margin:0 auto; border-bottom:1px solid #000;"></div><div style="text-align:center; margin-top:3px; font-size:10px; color:#333;">Parent's Signature</div></div>
+                </div>
+                <div style="text-align:center; padding:8px; background:#f5f7fa; border-radius:6px; border:1px solid #d0d5dd;" class="footer-section"><div style="font-style:italic; color:#333; font-size:11px;"><span style="font-weight:600; color:#3949ab;">The Royal School System</span> - This is a computer-generated report.</div></div>
+            </div>
+        </div>`;
+    }
+
+    function printAllForClass() {
+        const classId = clsEl.value;
+        const term = termEl.value.trim();
+        if (!classId) { window.dialogManager?.warning('Please select a class first.'); return; }
+        const classStudents = students.filter(s => s.classId === classId);
+        if (!classStudents.length) { window.dialogManager?.info('No students found for the selected class.'); return; }
+        batchCards.innerHTML = classStudents.map(s => getReportCardHTMLForStudent(s.id, classId, term)).join('<div class="page-break"></div>');
+        batchCards.style.display = 'block';
+        // Trigger print
+        setTimeout(() => { window.print(); }, 50);
+        // Hide after print attempt
+        setTimeout(() => { batchCards.style.display = 'none'; batchCards.innerHTML = ''; }, 2000);
     }
     
     // Toggle between auto-grade and manual grade
@@ -884,10 +1212,12 @@ registerRoute('report-student-card', () => {
     
     clsEl.addEventListener('change', () => {
         updateStudentOptions();
+        // Do not auto-print on class selection; just refresh preview/state
         refreshReport();
     });
     studentEl.addEventListener('change', refreshReport);
     termEl.addEventListener('input', refreshReport);
+    el.querySelector('#printAllClassBtn')?.addEventListener('click', (e) => { e.preventDefault(); printAllForClass(); });
     
     // Initial setup
     updateStudentOptions();
@@ -1133,67 +1463,87 @@ registerRoute('report-attendance-sheet', () => {
     const teachers = db.getAll('teachers');
     
     function refreshAttendanceSheet() {
-        const attendanceType = attendanceTypeEl.value;
-        const classId = clsEl.value;
-        const className = classes.find(c => c.id === classId)?.name || '-';
-        const [year, month] = monthEl.value.split('-').map(Number);
-        const daysInMonth = getDaysInMonth(month - 1, year);
-        
-        // Generate dates for the month
-        const dates = [];
-        for (let day = 1; day <= daysInMonth; day++) {
-            const date = formatDate(year, month - 1, day);
-            const dayOfWeek = getDayOfWeek(year, month - 1, day);
-            // Skip weekends (0 = Sunday, 6 = Saturday)
-            if (dayOfWeek !== 0 && dayOfWeek !== 6) {
-                dates.push(date);
+        try {
+            const attendanceType = attendanceTypeEl.value;
+            const classId = clsEl.value;
+            const className = classes.find(c => c.id === classId)?.name || '-';
+            const [year, month] = monthEl.value.split('-').map(Number);
+            const daysInMonth = getDaysInMonth(month - 1, year);
+            
+            console.log('Refreshing attendance sheet:', { attendanceType, classId, className, year, month, daysInMonth });
+            console.log('All attendance records:', db.getAll('attendance'));
+            
+            // Generate dates for the month
+            const dates = [];
+            for (let day = 1; day <= daysInMonth; day++) {
+                const date = formatDate(year, month - 1, day);
+                const dayOfWeek = getDayOfWeek(year, month - 1, day);
+                // Skip weekends (0 = Sunday, 6 = Saturday)
+                if (dayOfWeek !== 0 && dayOfWeek !== 6) {
+                    dates.push(date);
+                }
             }
-        }
-        
-        const formattedMonth = new Date(year, month - 1, 1).toLocaleString('default', { month: 'long' });
-        
-        if (attendanceType === 'student') {
+            
+            const formattedMonth = new Date(year, month - 1, 1).toLocaleString('default', { month: 'long' });
+            
+            if (attendanceType === 'student') {
             // Student attendance logic
             const classStudents = students.filter(s => s.classId === classId);
+            console.log('Class students:', classStudents.length, 'for class:', classId);
+            
             const attendanceRecords = db.getAll('attendance').filter(a => {
                 const [aYear, aMonth] = a.date.split('-').map(Number);
-                return a.classId === classId && aYear === year && aMonth === month;
+                const matches = a.classId === classId && aYear === year && aMonth === month;
+                if (matches) {
+                    console.log('Found attendance record:', a);
+                }
+                return matches;
             });
+            
+            console.log('Found attendance records:', attendanceRecords.length, 'for', year, month);
             
             const attendanceMap = new Map();
             attendanceRecords.forEach(record => {
                 const key = `${record.date}_${record.studentId}`;
                 attendanceMap.set(key, record.status);
+                console.log('Added to map:', key, '=', record.status);
             });
             
+            console.log('Attendance map size:', attendanceMap.size);
+            
             container.innerHTML = html`
-                <div class="attendance-sheet" style="background:white; border-radius:8px; overflow:hidden; border:1px solid #d0d5dd; margin-bottom:15px;">
-                    <div style="background:linear-gradient(45deg, #1a237e, #283593, #3949ab); padding:15px 20px; color:white; text-align:center; position:relative;">
-                        <div style="position:absolute; top:10px; left:10px; background: white; width:50px; height:50px; border-radius:50%; display:flex; align-items:center; justify-content:center; box-shadow: 0 3px 6px rgba(0,0,0,0.3); border:2px solid #ffd700;">
-                            <img src="assets/logo.svg" alt="School logo" width="35" height="35">
-                        </div>
-                        <h2 style="margin:0; text-transform:uppercase; letter-spacing:1px; font-size:20px; font-weight:800; text-shadow: 0 2px 4px rgba(0,0,0,0.3); color:#ffffff;">STUDENT ATTENDANCE SHEET</h2>
-                        <div style="font-size:16px; margin-top:4px; font-weight:500; color:#ffffff;">${className}</div>
-                        <div style="margin-top:4px; font-size:13px; opacity:0.9; color:#ffffff;">${formattedMonth} ${year}</div>
-                    </div>
-                    
-                    <div style="padding:15px;">
-                        <div style="overflow-x:auto;">
-                            <table style="width:100%; border-collapse:collapse; box-shadow:0 4px 6px rgba(0,0,0,0.05);">
-                                <thead>
-                                    <tr style="background:linear-gradient(to right, #e8eaf6, #c5cae9);">
-                                        <th style="padding:10px 12px; text-align:left; border:1px solid #7986cb; color:#283593; font-weight:600; font-size:14px; position:sticky; left:0; background:#c5cae9; min-width:180px;">Student Name</th>
-                                        ${dates.map((date, index) => {
-                                            const day = date.split('-')[2];
-                                            return `<th style="padding:8px 4px; text-align:center; border:1px solid #7986cb; color:#283593; font-weight:600; font-size:14px; min-width:36px; ${index % 2 === 0 ? 'background:#e8eaf6;' : 'background:#c5cae9;'}">${day}</th>`;
-                                        }).join('')}
-                                        <th style="padding:10px 12px; text-align:center; border:1px solid #7986cb; color:#283593; font-weight:600; font-size:14px; min-width:60px;">Present</th>
-                                        <th style="padding:10px 12px; text-align:center; border:1px solid #7986cb; color:#283593; font-weight:600; font-size:14px; min-width:60px;">Absent</th>
-                                        <th style="padding:10px 12px; text-align:center; border:1px solid #7986cb; color:#283593; font-weight:600; font-size:14px; min-width:60px;">Late</th>
-                                    </tr>
-                                </thead>
+                 <div class="attendance-sheet" style="background:white; border-radius:4px; overflow:hidden; border:1px solid #d0d5dd; margin-bottom:8px;">
+                     <div style="background:linear-gradient(45deg, #1a237e, #283593, #3949ab); padding:4px 6px; color:white; text-align:center; position:relative;">
+                         <div style="position:absolute; top:4px; left:6px; background: white; width:25px; height:25px; border-radius:50%; display:flex; align-items:center; justify-content:center; box-shadow: 0 1px 3px rgba(0,0,0,0.3); border:1px solid #ffd700;">
+                             <img src="assets/logo.svg" alt="School logo" width="18" height="18">
+                         </div>
+                         <h2 style="margin:0; text-transform:uppercase; letter-spacing:0.5px; font-size:14px; font-weight:800; text-shadow: 0 1px 2px rgba(0,0,0,0.3); color:#ffffff;">STUDENT ATTENDANCE SHEET</h2>
+                         <div style="font-size:11px; margin-top:1px; font-weight:500; color:#ffffff;">${className}</div>
+                         <div style="margin-top:1px; font-size:9px; opacity:0.9; color:#ffffff;">${formattedMonth} ${year}</div>
+                     </div>
+                     
+                     <div style="padding:2px;">
+                         <div style="overflow-x:auto;">
+                             <table style="width:100%; border-collapse:collapse; box-shadow:0 1px 2px rgba(0,0,0,0.05);">
+                                 <thead>
+                                     <tr style="background:linear-gradient(to right, #e8eaf6, #c5cae9);">
+                                         <th style="padding:1px 2px; text-align:left; border:1px solid #7986cb; color:#283593; font-weight:600; font-size:9px; position:sticky; left:0; background:#c5cae9; min-width:80px;">Student Name</th>
+                                         ${dates.map((date, index) => {
+                                             const day = date.split('-')[2];
+                                             const dayName = new Date(date).toLocaleDateString('en-US', { weekday: 'short' });
+                                             return `<th style="padding:1px 1px; text-align:center; border:1px solid #7986cb; color:#283593; font-weight:600; font-size:8px; min-width:24px; ${index % 2 === 0 ? 'background:#e8eaf6;' : 'background:#c5cae9;'}">
+                                                 <div style="font-size:7px; line-height:0.9;">${dayName}</div>
+                                                 <div style="font-size:8px; font-weight:700;">${day}</div>
+                                             </th>`;
+                                         }).join('')}
+                                         <th style="padding:1px 2px; text-align:center; border:1px solid #7986cb; color:#283593; font-weight:600; font-size:9px; min-width:25px;">Present</th>
+                                         <th style="padding:1px 2px; text-align:center; border:1px solid #7986cb; color:#283593; font-weight:600; font-size:9px; min-width:25px;">Absent</th>
+                                         <th style="padding:1px 2px; text-align:center; border:1px solid #7986cb; color:#283593; font-weight:600; font-size:9px; min-width:25px;">Late</th>
+                                     </tr>
+                                 </thead>
                                 <tbody>
                                     ${classStudents.length ? classStudents.map((student, studentIndex) => {
+                                        console.log('Processing student:', student.firstName, student.lastName, 'ID:', student.id);
                                         let presentCount = 0;
                                         let absentCount = 0;
                                         let lateCount = 0;
@@ -1201,6 +1551,7 @@ registerRoute('report-attendance-sheet', () => {
                                         const dateColumns = dates.map((date, dateIndex) => {
                                             const key = `${date}_${student.id}`;
                                             const status = attendanceMap.get(key) || '';
+                                            console.log('Date:', date, 'Key:', key, 'Status:', status);
                                             
                                             if (status === 'present') presentCount++;
                                             else if (status === 'absent') absentCount++;
@@ -1219,19 +1570,19 @@ registerRoute('report-attendance-sheet', () => {
                                                 statusSymbol = 'L';
                                             }
                                             
-                                            return `<td style="padding:8px 4px; text-align:center; border:1px solid #d0d5dd; ${dateIndex % 2 === 0 ? 'background:#f8faff;' : 'background:#ffffff;'}">
-                                                <span style="display:inline-block; width:24px; height:24px; border-radius:50%; background:${statusColor}; color:white; font-weight:bold; line-height:24px; text-align:center;">${statusSymbol}</span>
-                                            </td>`;
+                                             return `<td style="padding:1px 1px; text-align:center; border:1px solid #d0d5dd; ${dateIndex % 2 === 0 ? 'background:#f8faff;' : 'background:#ffffff;'}">
+                                                 <span style="display:inline-block; width:18px; height:18px; border-radius:50%; background:${statusColor}; color:white; font-weight:bold; line-height:18px; text-align:center; font-size:9px;">${statusSymbol}</span>
+                                             </td>`;
                                         }).join('');
                                         
                                         return `<tr style="${studentIndex % 2 === 0 ? 'background:#fcfcff;' : 'background:#ffffff;'}">
-                                            <td style="padding:10px 12px; text-align:left; border:1px solid #d0d5dd; font-weight:500; color:#333; font-size:14px; position:sticky; left:0; ${studentIndex % 2 === 0 ? 'background:#fcfcff;' : 'background:#ffffff;'}">
+                                            <td style="padding:1px 2px; text-align:left; border:1px solid #d0d5dd; font-weight:500; color:#333; font-size:9px; position:sticky; left:0; ${studentIndex % 2 === 0 ? 'background:#fcfcff;' : 'background:#ffffff;'}">
                                                 ${student.firstName} ${student.lastName}
                                             </td>
                                             ${dateColumns}
-                                            <td style="padding:10px 12px; text-align:center; border:1px solid #d0d5dd; font-weight:600; color:#10b981;">${presentCount}</td>
-                                            <td style="padding:10px 12px; text-align:center; border:1px solid #d0d5dd; font-weight:600; color:#ef4444;">${absentCount}</td>
-                                            <td style="padding:10px 12px; text-align:center; border:1px solid #d0d5dd; font-weight:600; color:#f59e0b;">${lateCount}</td>
+                                            <td style="padding:1px 2px; text-align:center; border:1px solid #d0d5dd; font-weight:600; color:#10b981; font-size:9px;">${presentCount}</td>
+                                            <td style="padding:1px 2px; text-align:center; border:1px solid #d0d5dd; font-weight:600; color:#ef4444; font-size:9px;">${absentCount}</td>
+                                            <td style="padding:1px 2px; text-align:center; border:1px solid #d0d5dd; font-weight:600; color:#f59e0b; font-size:9px;">${lateCount}</td>
                                         </tr>`;
                                     }).join('') : `<tr><td colspan="${dates.length + 4}" style="padding:20px; text-align:center; border:1px solid #d0d5dd;">No students found in this class</td></tr>`}
                                 </tbody>
@@ -1277,31 +1628,35 @@ registerRoute('report-attendance-sheet', () => {
             });
             
             container.innerHTML = html`
-                <div class="attendance-sheet" style="background:white; border-radius:8px; overflow:hidden; border:1px solid #d0d5dd; margin-bottom:15px;">
-                    <div style="background:linear-gradient(45deg, #1a237e, #283593, #3949ab); padding:15px 20px; color:white; text-align:center; position:relative;">
-                        <div style="position:absolute; top:10px; left:10px; background: white; width:50px; height:50px; border-radius:50%; display:flex; align-items:center; justify-content:center; box-shadow: 0 3px 6px rgba(0,0,0,0.3); border:2px solid #ffd700;">
-                            <img src="assets/logo.svg" alt="School logo" width="35" height="35">
+                <div class="attendance-sheet" style="background:white; border-radius:4px; overflow:hidden; border:1px solid #d0d5dd; margin-bottom:8px;">
+                    <div style="background:linear-gradient(45deg, #1a237e, #283593, #3949ab); padding:4px 6px; color:white; text-align:center; position:relative;">
+                        <div style="position:absolute; top:4px; left:6px; background: white; width:25px; height:25px; border-radius:50%; display:flex; align-items:center; justify-content:center; box-shadow: 0 1px 3px rgba(0,0,0,0.3); border:1px solid #ffd700;">
+                            <img src="assets/logo.svg" alt="School logo" width="18" height="18">
                         </div>
-                        <h2 style="margin:0; text-transform:uppercase; letter-spacing:1px; font-size:20px; font-weight:800; text-shadow: 0 2px 4px rgba(0,0,0,0.3); color:#ffffff;">TEACHER ATTENDANCE SHEET</h2>
-                        <div style="font-size:16px; margin-top:4px; font-weight:500; color:#ffffff;">All Teachers</div>
-                        <div style="margin-top:4px; font-size:13px; opacity:0.9; color:#ffffff;">${formattedMonth} ${year}</div>
+                        <h2 style="margin:0; text-transform:uppercase; letter-spacing:0.5px; font-size:14px; font-weight:800; text-shadow: 0 1px 2px rgba(0,0,0,0.3); color:#ffffff;">TEACHER ATTENDANCE SHEET</h2>
+                        <div style="font-size:11px; margin-top:1px; font-weight:500; color:#ffffff;">All Teachers</div>
+                        <div style="margin-top:1px; font-size:9px; opacity:0.9; color:#ffffff;">${formattedMonth} ${year}</div>
                     </div>
                     
-                    <div style="padding:15px;">
+                    <div style="padding:2px;">
                         <div style="overflow-x:auto;">
-                            <table style="width:100%; border-collapse:collapse; box-shadow:0 4px 6px rgba(0,0,0,0.05);">
+                            <table style="width:100%; border-collapse:collapse; box-shadow:0 1px 2px rgba(0,0,0,0.05);">
                                 <thead>
                                     <tr style="background:linear-gradient(to right, #e8eaf6, #c5cae9);">
-                                        <th style="padding:10px 12px; text-align:left; border:1px solid #7986cb; color:#283593; font-weight:600; font-size:14px; position:sticky; left:0; background:#c5cae9; min-width:180px;">Teacher Name</th>
-                                        <th style="padding:10px 12px; text-align:left; border:1px solid #7986cb; color:#283593; font-weight:600; font-size:14px; min-width:120px;">Subject</th>
+                                        <th style="padding:1px 2px; text-align:left; border:1px solid #7986cb; color:#283593; font-weight:600; font-size:9px; position:sticky; left:0; background:#c5cae9; min-width:80px;">Teacher Name</th>
+                                        <th style="padding:1px 2px; text-align:left; border:1px solid #7986cb; color:#283593; font-weight:600; font-size:9px; min-width:60px;">Subject</th>
                                         ${dates.map((date, index) => {
                                             const day = date.split('-')[2];
-                                            return `<th style="padding:8px 4px; text-align:center; border:1px solid #7986cb; color:#283593; font-weight:600; font-size:14px; min-width:36px; ${index % 2 === 0 ? 'background:#e8eaf6;' : 'background:#c5cae9;'}">${day}</th>`;
+                                            const dayName = new Date(date).toLocaleDateString('en-US', { weekday: 'short' });
+                                            return `<th style="padding:1px 1px; text-align:center; border:1px solid #7986cb; color:#283593; font-weight:600; font-size:8px; min-width:24px; ${index % 2 === 0 ? 'background:#e8eaf6;' : 'background:#c5cae9;'}">
+                                                <div style="font-size:7px; line-height:0.9;">${dayName}</div>
+                                                <div style="font-size:8px; font-weight:700;">${day}</div>
+                                            </th>`;
                                         }).join('')}
-                                        <th style="padding:10px 12px; text-align:center; border:1px solid #7986cb; color:#283593; font-weight:600; font-size:14px; min-width:60px;">Present</th>
-                                        <th style="padding:10px 12px; text-align:center; border:1px solid #7986cb; color:#283593; font-weight:600; font-size:14px; min-width:60px;">Absent</th>
-                                        <th style="padding:10px 12px; text-align:center; border:1px solid #7986cb; color:#283593; font-weight:600; font-size:14px; min-width:60px;">Late</th>
-                                        <th style="padding:10px 12px; text-align:center; border:1px solid #7986cb; color:#283593; font-weight:600; font-size:14px; min-width:60px;">Leave</th>
+                                        <th style="padding:1px 2px; text-align:center; border:1px solid #7986cb; color:#283593; font-weight:600; font-size:9px; min-width:25px;">Present</th>
+                                        <th style="padding:1px 2px; text-align:center; border:1px solid #7986cb; color:#283593; font-weight:600; font-size:9px; min-width:25px;">Absent</th>
+                                        <th style="padding:1px 2px; text-align:center; border:1px solid #7986cb; color:#283593; font-weight:600; font-size:9px; min-width:25px;">Late</th>
+                                        <th style="padding:1px 2px; text-align:center; border:1px solid #7986cb; color:#283593; font-weight:600; font-size:9px; min-width:25px;">Leave</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -1336,23 +1691,23 @@ registerRoute('report-attendance-sheet', () => {
                                                 statusSymbol = 'LV';
                                             }
                                             
-                                            return `<td style="padding:8px 4px; text-align:center; border:1px solid #d0d5dd; ${dateIndex % 2 === 0 ? 'background:#f8faff;' : 'background:#ffffff;'}">
-                                                <span style="display:inline-block; width:24px; height:24px; border-radius:50%; background:${statusColor}; color:white; font-weight:bold; line-height:24px; text-align:center; font-size:10px;">${statusSymbol}</span>
+                                            return `<td style="padding:1px 1px; text-align:center; border:1px solid #d0d5dd; ${dateIndex % 2 === 0 ? 'background:#f8faff;' : 'background:#ffffff;'}">
+                                                <span style="display:inline-block; width:18px; height:18px; border-radius:50%; background:${statusColor}; color:white; font-weight:bold; line-height:18px; text-align:center; font-size:9px;">${statusSymbol}</span>
                                             </td>`;
                                         }).join('');
                                         
                                         return `<tr style="${teacherIndex % 2 === 0 ? 'background:#fcfcff;' : 'background:#ffffff;'}">
-                                            <td style="padding:10px 12px; text-align:left; border:1px solid #d0d5dd; font-weight:500; color:#333; font-size:14px; position:sticky; left:0; ${teacherIndex % 2 === 0 ? 'background:#fcfcff;' : 'background:#ffffff;'}">
+                                            <td style="padding:1px 2px; text-align:left; border:1px solid #d0d5dd; font-weight:500; color:#333; font-size:9px; position:sticky; left:0; ${teacherIndex % 2 === 0 ? 'background:#fcfcff;' : 'background:#ffffff;'}">
                                                 ${teacher.firstName} ${teacher.lastName}
                                             </td>
-                                            <td style="padding:10px 12px; text-align:left; border:1px solid #d0d5dd; color:#666; font-size:14px;">
+                                            <td style="padding:1px 2px; text-align:left; border:1px solid #d0d5dd; color:#666; font-size:9px;">
                                                 ${teacher.subject || '-'}
                                             </td>
                                             ${dateColumns}
-                                            <td style="padding:10px 12px; text-align:center; border:1px solid #d0d5dd; font-weight:600; color:#10b981;">${presentCount}</td>
-                                            <td style="padding:10px 12px; text-align:center; border:1px solid #d0d5dd; font-weight:600; color:#ef4444;">${absentCount}</td>
-                                            <td style="padding:10px 12px; text-align:center; border:1px solid #d0d5dd; font-weight:600; color:#f59e0b;">${lateCount}</td>
-                                            <td style="padding:10px 12px; text-align:center; border:1px solid #d0d5dd; font-weight:600; color:#8b5cf6;">${leaveCount}</td>
+                                            <td style="padding:1px 2px; text-align:center; border:1px solid #d0d5dd; font-weight:600; color:#10b981; font-size:9px;">${presentCount}</td>
+                                            <td style="padding:1px 2px; text-align:center; border:1px solid #d0d5dd; font-weight:600; color:#ef4444; font-size:9px;">${absentCount}</td>
+                                            <td style="padding:1px 2px; text-align:center; border:1px solid #d0d5dd; font-weight:600; color:#f59e0b; font-size:9px;">${lateCount}</td>
+                                            <td style="padding:1px 2px; text-align:center; border:1px solid #d0d5dd; font-weight:600; color:#8b5cf6; font-size:9px;">${leaveCount}</td>
                                         </tr>`;
                                     }).join('') : `<tr><td colspan="${dates.length + 5}" style="padding:20px; text-align:center; border:1px solid #d0d5dd;">No teachers found</td></tr>`}
                                 </tbody>
@@ -1360,32 +1715,131 @@ registerRoute('report-attendance-sheet', () => {
                         </div>
                     </div>
                     
-                    <div style="padding:0 15px 15px 15px;">
-                        <div style="display:flex; gap:15px; margin-top:15px; flex-wrap:wrap;">
-                            <div style="display:flex; align-items:center; gap:8px;">
-                                <span style="display:inline-block; width:24px; height:24px; border-radius:50%; background:#10b981; color:white; font-weight:bold; line-height:24px; text-align:center;">✓</span>
-                                <span style="font-size:14px; color:#333;">Present</span>
+                    <div style="padding:0 8px 8px 8px;">
+                        <div style="display:flex; gap:8px; margin-top:8px; flex-wrap:wrap;">
+                            <div style="display:flex; align-items:center; gap:4px;">
+                                <span style="display:inline-block; width:18px; height:18px; border-radius:50%; background:#10b981; color:white; font-weight:bold; line-height:18px; text-align:center; font-size:9px;">✓</span>
+                                <span style="font-size:9px; color:#333;">Present</span>
                             </div>
-                            <div style="display:flex; align-items:center; gap:8px;">
-                                <span style="display:inline-block; width:24px; height:24px; border-radius:50%; background:#ef4444; color:white; font-weight:bold; line-height:24px; text-align:center;">✗</span>
-                                <span style="font-size:14px; color:#333;">Absent</span>
+                            <div style="display:flex; align-items:center; gap:4px;">
+                                <span style="display:inline-block; width:18px; height:18px; border-radius:50%; background:#ef4444; color:white; font-weight:bold; line-height:18px; text-align:center; font-size:9px;">✗</span>
+                                <span style="font-size:9px; color:#333;">Absent</span>
                             </div>
-                            <div style="display:flex; align-items:center; gap:8px;">
-                                <span style="display:inline-block; width:24px; height:24px; border-radius:50%; background:#f59e0b; color:white; font-weight:bold; line-height:24px; text-align:center;">L</span>
-                                <span style="font-size:14px; color:#333;">Late</span>
+                            <div style="display:flex; align-items:center; gap:4px;">
+                                <span style="display:inline-block; width:18px; height:18px; border-radius:50%; background:#f59e0b; color:white; font-weight:bold; line-height:18px; text-align:center; font-size:9px;">L</span>
+                                <span style="font-size:9px; color:#333;">Late</span>
                             </div>
-                            <div style="display:flex; align-items:center; gap:8px;">
-                                <span style="display:inline-block; width:24px; height:24px; border-radius:50%; background:#8b5cf6; color:white; font-weight:bold; line-height:24px; text-align:center; font-size:10px;">LV</span>
-                                <span style="font-size:14px; color:#333;">Leave</span>
+                            <div style="display:flex; align-items:center; gap:4px;">
+                                <span style="display:inline-block; width:18px; height:18px; border-radius:50%; background:#8b5cf6; color:white; font-weight:bold; line-height:18px; text-align:center; font-size:9px;">LV</span>
+                                <span style="font-size:9px; color:#333;">Leave</span>
                             </div>
                         </div>
                     </div>
                     
-                    <div style="text-align:center; padding:8px; background:#f5f7fa; border-top:1px solid #d0d5dd;">
-                        <div style="font-style:italic; color:#333; font-size:10px;">
+                    <div style="text-align:center; padding:4px; background:#f5f7fa; border-top:1px solid #d0d5dd;">
+                        <div style="font-style:italic; color:#333; font-size:8px;">
                             <span style="font-weight:600; color:#3949ab;">The Royal School System</span> - Teacher Attendance Sheet for ${formattedMonth} ${year}
                         </div>
                     </div>
+                </div>
+            `;
+            
+            // Add print-specific CSS for teacher attendance sheet
+            const teacherAttendancePrintStyle = document.createElement('style');
+            teacherAttendancePrintStyle.textContent = `
+                @media print {
+                    .attendance-sheet {
+                        max-width: 100% !important;
+                        margin: 0 !important;
+                        padding: 0 !important;
+                        box-shadow: none !important;
+                        border: 1px solid #000 !important;
+                        font-size: 9px !important;
+                        page-break-inside: avoid !important;
+                    }
+                    
+                    .attendance-sheet h2 {
+                        font-size: 12px !important;
+                        margin: 0 !important;
+                        padding: 2px 0 !important;
+                    }
+                    
+                    .attendance-sheet table {
+                        font-size: 7px !important;
+                    }
+                    
+                    .attendance-sheet th, .attendance-sheet td {
+                        padding: 1px 1px !important;
+                        font-size: 7px !important;
+                    }
+                    
+                    .attendance-sheet th {
+                        min-width: 20px !important;
+                    }
+                    
+                    .attendance-sheet .student-name {
+                        min-width: 70px !important;
+                    }
+                    
+                    .attendance-sheet span {
+                        width: 14px !important;
+                        height: 14px !important;
+                        line-height: 14px !important;
+                        font-size: 7px !important;
+                    }
+                    
+                    /* Force single page */
+                    @page {
+                        margin: 0.08in;
+                        size: A4 landscape;
+                    }
+                    
+                    body {
+                        font-size: 9px !important;
+                        line-height: 1.15 !important;
+                    }
+                    
+                    /* Ensure single page by reducing spacing if needed */
+                    @media print and (max-height: 8in) {
+                        .attendance-sheet {
+                            font-size: 8px !important;
+                        }
+                        
+                        .attendance-sheet h2 {
+                            font-size: 10px !important;
+                            padding: 1px 0 !important;
+                        }
+                        
+                        .attendance-sheet table {
+                            font-size: 6px !important;
+                        }
+                        
+                        .attendance-sheet th, .attendance-sheet td {
+                            padding: 1px 1px !important;
+                            font-size: 6px !important;
+                        }
+                        
+                        .attendance-sheet th {
+                            min-width: 18px !important;
+                        }
+                        
+                        .attendance-sheet span {
+                            width: 12px !important;
+                            height: 12px !important;
+                            line-height: 12px !important;
+                            font-size: 6px !important;
+                        }
+                    }
+                }
+            `;
+            document.head.appendChild(teacherAttendancePrintStyle);
+        }
+        } catch (error) {
+            console.error('Error refreshing attendance sheet:', error);
+            container.innerHTML = html`
+                <div style="text-align:center; padding:30px; background:#f8f9fb; border-radius:8px; border:1px solid #d0d5dd; color:#333; box-shadow:0 2px 10px rgba(0,0,0,0.05);">
+                    <div style="font-size:16px; font-weight:500; color:#ef4444;">Error loading attendance sheet</div>
+                    <div style="font-size:14px; margin-top:8px; color:#666;">${error.message}</div>
                 </div>
             `;
         }
@@ -1401,29 +1855,32 @@ registerRoute('report-attendance-sheet', () => {
     
     // Handle export to Excel
     exportBtn?.addEventListener('click', () => {
-        const attendanceType = attendanceTypeEl.value;
-        const classId = clsEl.value;
-        const className = classes.find(c => c.id === classId)?.name || 'Class';
-        const [year, month] = monthEl.value.split('-').map(Number);
-        const formattedMonth = new Date(year, month - 1, 1).toLocaleString('default', { month: 'long' });
-        
-        // Generate dates for the month
-        const dates = [];
-        const daysInMonth = getDaysInMonth(month - 1, year);
-        for (let day = 1; day <= daysInMonth; day++) {
-            const date = formatDate(year, month - 1, day);
-            const dayOfWeek = getDayOfWeek(year, month - 1, day);
-            // Skip weekends (0 = Sunday, 6 = Saturday)
-            if (dayOfWeek !== 0 && dayOfWeek !== 6) {
-                dates.push(date);
+        try {
+            const attendanceType = attendanceTypeEl.value;
+            const classId = clsEl.value;
+            const className = classes.find(c => c.id === classId)?.name || 'Class';
+            const [year, month] = monthEl.value.split('-').map(Number);
+            const formattedMonth = new Date(year, month - 1, 1).toLocaleString('default', { month: 'long' });
+            
+            console.log('Exporting attendance sheet:', { attendanceType, classId, className, year, month });
+            
+            // Generate dates for the month
+            const dates = [];
+            const daysInMonth = getDaysInMonth(month - 1, year);
+            for (let day = 1; day <= daysInMonth; day++) {
+                const date = formatDate(year, month - 1, day);
+                const dayOfWeek = getDayOfWeek(year, month - 1, day);
+                // Skip weekends (0 = Sunday, 6 = Saturday)
+                if (dayOfWeek !== 0 && dayOfWeek !== 6) {
+                    dates.push(date);
+                }
             }
-        }
-        
-        let excelData = [];
-        let sheetName = '';
-        let fileName = '';
-        
-        if (attendanceType === 'student') {
+            
+            let excelData = [];
+            let sheetName = '';
+            let fileName = '';
+            
+            if (attendanceType === 'student') {
             // Student attendance export
             const classStudents = students.filter(s => s.classId === classId);
             const attendanceRecords = db.getAll('attendance').filter(a => {
@@ -1539,9 +1996,384 @@ registerRoute('report-attendance-sheet', () => {
         
         // Save the workbook
         XLSX.writeFile(wb, fileName);
+        setTimeout(() => {
+            window.dialogManager.success(`Attendance sheet exported successfully!<br><br><strong>File:</strong> ${fileName}<br><strong>Location:</strong> Downloads folder`, 'Export Complete');
+        }, 100);
+        } catch (error) {
+            console.error('Error exporting attendance sheet:', error);
+            window.dialogManager.error('Error exporting attendance sheet: ' + error.message, 'Export Error');
+        }
     });
     
     refreshAttendanceSheet();
+    return el2;
+});
+
+// Fee Challan Report
+registerRoute('report-fee-challan', () => {
+    const el = document.createElement('div');
+    const students = db.getAll('students');
+    const classes = db.getAll('classes');
+    const fees = db.getAll('fees');
+    const today = new Date().toISOString().slice(0,10);
+    
+    const body = html`
+        <div class="form-row inline" style="margin-bottom:12px;">
+            <div>
+                <label>Class</label>
+                <select id="classFilter" class="input">
+                    <option value="">All Classes</option>
+                    ${classes.map(c => `<option value="${c.id}">${c.name}</option>`).join('')}
+                </select>
+            </div>
+            <div>
+                <label>Student</label>
+                <select id="studentSelect" class="input">
+                    <option value="">Select Student</option>
+                    ${students.map(s => {
+                        const className = classes.find(c => c.id === s.classId)?.name || 'Unknown';
+                        return `<option value="${s.id}" data-class-id="${s.classId}">${s.firstName} ${s.lastName} (${className})</option>`;
+                    }).join('')}
+                </select>
+            </div>
+        </div>
+        <div class="form-row inline" style="margin-bottom:12px;">
+            <div>
+                <label>Challan Date</label>
+                <input id="challanDate" class="input" type="date" value="${today}">
+            </div>
+            <div>
+                <label>Due Date</label>
+                <input id="dueDate" class="input" type="date" value="${today}">
+            </div>
+        </div>
+        <div id="feeChallanContainer"></div>
+    `;
+    
+    const el2 = wrapPrintable({ title: 'Fee Challan', body, showExport: true });
+    const classFilter = el2.querySelector('#classFilter');
+    const studentSelect = el2.querySelector('#studentSelect');
+    const challanDateEl = el2.querySelector('#challanDate');
+    const dueDateEl = el2.querySelector('#dueDate');
+    const container = el2.querySelector('#feeChallanContainer');
+    const exportBtn = el2.querySelector('#exportBtn');
+    
+    function filterStudentsByClass() {
+        const selectedClassId = classFilter.value;
+        const currentStudentId = studentSelect.value;
+        
+        // Clear current selection if the selected student is not in the filtered class
+        if (selectedClassId && currentStudentId) {
+            const currentStudent = students.find(s => s.id === currentStudentId);
+            if (currentStudent && currentStudent.classId !== selectedClassId) {
+                studentSelect.value = '';
+            }
+        }
+        
+        // Filter and update student options
+        const filteredStudents = selectedClassId 
+            ? students.filter(s => s.classId === selectedClassId)
+            : students;
+            
+        studentSelect.innerHTML = `
+            <option value="">Select Student</option>
+            ${filteredStudents.map(s => {
+                const className = classes.find(c => c.id === s.classId)?.name || 'Unknown';
+                return `<option value="${s.id}" data-class-id="${s.classId}">${s.firstName} ${s.lastName} (${className})</option>`;
+            }).join('')}
+        `;
+        
+        // Restore selection if it's still valid
+        if (currentStudentId && filteredStudents.some(s => s.id === currentStudentId)) {
+            studentSelect.value = currentStudentId;
+        }
+        
+        // Refresh the challan display
+        refreshFeeChallan();
+    }
+    
+    function refreshFeeChallan() {
+        const studentId = studentSelect.value;
+        const challanDate = challanDateEl.value;
+        const dueDate = dueDateEl.value;
+        
+        if (!studentId) {
+            container.innerHTML = html`
+                <div style="text-align:center; padding:30px; background:#f8f9fb; border-radius:8px; border:1px solid #d0d5dd; color:#333; box-shadow:0 2px 10px rgba(0,0,0,0.05);">
+                    <div style="font-size:16px; font-weight:500; color:#3949ab;">Select a student to generate fee challan</div>
+                    <div style="font-size:14px; margin-top:8px; color:#666;">Choose a student from the dropdown above</div>
+                </div>
+            `;
+            return;
+        }
+        
+        const student = students.find(s => s.id === studentId);
+        const className = classes.find(c => c.id === student.classId)?.name || 'Unknown';
+        
+        // Get student's fee records
+        const studentFees = fees.filter(f => f.studentId === studentId);
+        const totalAmount = studentFees.reduce((sum, fee) => sum + (fee.amount || 0), 0);
+        
+        // Calculate payment status
+        const paidFees = studentFees.filter(f => f.status === 'paid');
+        const partialFees = studentFees.filter(f => f.status === 'partial');
+        const unpaidFees = studentFees.filter(f => f.status === 'unpaid');
+        
+        const paidAmount = paidFees.reduce((sum, fee) => sum + (fee.amount || 0), 0);
+        const partialAmount = partialFees.reduce((sum, fee) => sum + (fee.amount || 0), 0);
+        const unpaidAmount = unpaidFees.reduce((sum, fee) => sum + (fee.amount || 0), 0);
+        
+        // Determine overall payment status
+        let overallStatus = 'UNPAID';
+        let statusColor = '#ef4444';
+        if (unpaidAmount === 0 && partialAmount === 0) {
+            overallStatus = 'PAID';
+            statusColor = '#10b981';
+        } else if (paidAmount > 0 || partialAmount > 0) {
+            overallStatus = 'PARTIAL';
+            statusColor = '#f59e0b';
+        }
+        
+        // Format dates
+        const formattedChallanDate = new Date(challanDate).toLocaleDateString('en-PK', {
+            year: 'numeric',
+            month: 'long',
+            day: 'numeric'
+        });
+        
+        const formattedDueDate = new Date(dueDate).toLocaleDateString('en-PK', {
+            year: 'numeric',
+            month: 'long',
+            day: 'numeric'
+        });
+        
+        container.innerHTML = html`
+            <style>
+                @media print {
+                    .fee-challan {
+                        max-width: 100% !important;
+                        margin: 0 !important;
+                        padding: 0 !important;
+                        box-shadow: none !important;
+                        border: 1px solid #000 !important;
+                        page-break-inside: avoid !important;
+                    }
+                    .fee-challan * {
+                        font-size: 12px !important;
+                        line-height: 1.3 !important;
+                    }
+                    .fee-challan h1 {
+                        font-size: 18px !important;
+                    }
+                    .fee-challan h3 {
+                        font-size: 14px !important;
+                    }
+                    .fee-challan th, .fee-challan td {
+                        padding: 6px !important;
+                        font-size: 11px !important;
+                    }
+                    .fee-challan div[style*="padding"] {
+                        padding: 8px !important;
+                    }
+                    .fee-challan div[style*="margin"] {
+                        margin: 4px !important;
+                    }
+                }
+            </style>
+            <div class="fee-challan" style="background:white; border-radius:8px; overflow:hidden; border:2px solid #3949ab; margin-bottom:15px; box-shadow:0 4px 15px rgba(0,0,0,0.1); max-width:850px; margin:0 auto;">
+                <!-- Header -->
+                <div style="background:linear-gradient(135deg, #1a237e, #283593, #3949ab); padding:20px; color:white; text-align:center; position:relative;">
+                    <div style="position:absolute; top:15px; left:15px; background: white; width:50px; height:50px; border-radius:50%; display:flex; align-items:center; justify-content:center; box-shadow: 0 3px 6px rgba(0,0,0,0.3); border:2px solid #ffd700;">
+                        <img src="assets/logo.svg" alt="School logo" width="35" height="35">
+                    </div>
+                    <h1 style="margin:0; text-transform:uppercase; letter-spacing:1px; font-size:22px; font-weight:900; text-shadow: 0 2px 4px rgba(0,0,0,0.3); color:#ffffff;">FEE CHALLAN</h1>
+                    <div style="font-size:16px; margin-top:6px; font-weight:600; color:#ffffff;">The Royal School System</div>
+                    <div style="margin-top:3px; font-size:12px; opacity:0.9; color:#ffffff;">Challan No: CH-${Date.now().toString().slice(-6)}</div>
+                </div>
+                
+                <!-- Student Information -->
+                <div style="padding:20px; background:#f8f9fb;">
+                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:20px; margin-bottom:15px;">
+                        <div>
+                            <h3 style="margin:0 0 10px 0; color:#3949ab; font-size:16px; font-weight:600; border-bottom:2px solid #3949ab; padding-bottom:5px;">STUDENT INFORMATION</h3>
+                            <div style="background:white; padding:15px; border-radius:8px; border:1px solid #d0d5dd; font-size:14px;">
+                                <div style="margin-bottom:8px;"><strong>Name:</strong> ${student.firstName} ${student.lastName}</div>
+                                <div style="margin-bottom:8px;"><strong>Class:</strong> ${className}</div>
+                                <div style="margin-bottom:8px;"><strong>Roll No:</strong> ${student.id || 'N/A'}</div>
+                                <div><strong>Phone:</strong> ${student.phone || 'N/A'}</div>
+                            </div>
+                        </div>
+                        <div>
+                            <h3 style="margin:0 0 10px 0; color:#3949ab; font-size:16px; font-weight:600; border-bottom:2px solid #3949ab; padding-bottom:5px;">CHALLAN DETAILS</h3>
+                            <div style="background:white; padding:15px; border-radius:8px; border:1px solid #d0d5dd; font-size:14px;">
+                                <div style="margin-bottom:8px;"><strong>Challan Date:</strong> ${formattedChallanDate}</div>
+                                <div style="margin-bottom:8px;"><strong>Due Date:</strong> ${formattedDueDate}</div>
+                                <div style="margin-bottom:8px;"><strong>Status:</strong> <span style="color:${statusColor}; font-weight:600;">${overallStatus}</span></div>
+                                <div><strong>Total Amount:</strong> <span style="color:#10b981; font-weight:700; font-size:18px;">Rs. ${totalAmount.toLocaleString('en-PK')}</span></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Fee Details -->
+                <div style="padding:0 20px 20px 20px;">
+                    <h3 style="margin:0 0 15px 0; color:#3949ab; font-size:16px; font-weight:600; border-bottom:2px solid #3949ab; padding-bottom:5px;">FEE BREAKDOWN</h3>
+                    <div style="overflow-x:auto;">
+                        <table style="width:100%; border-collapse:collapse; background:white; border-radius:8px; overflow:hidden; box-shadow:0 2px 8px rgba(0,0,0,0.1);">
+                            <thead>
+                                <tr style="background:linear-gradient(to right, #e8eaf6, #c5cae9);">
+                                    <th style="padding:12px; text-align:left; border:1px solid #7986cb; color:#283593; font-weight:600; font-size:14px;">Description</th>
+                                    <th style="padding:12px; text-align:center; border:1px solid #7986cb; color:#283593; font-weight:600; font-size:14px;">Amount (Rs.)</th>
+                                    <th style="padding:12px; text-align:center; border:1px solid #7986cb; color:#283593; font-weight:600; font-size:14px;">Status</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${studentFees.length ? studentFees.map((fee, index) => {
+                                    let statusColor = '#ef4444';
+                                    let statusText = 'UNPAID';
+                                    if (fee.status === 'paid') {
+                                        statusColor = '#10b981';
+                                        statusText = 'PAID';
+                                    } else if (fee.status === 'partial') {
+                                        statusColor = '#f59e0b';
+                                        statusText = 'PARTIAL';
+                                    }
+                                    return html`
+                                        <tr style="${index % 2 === 0 ? 'background:#f8f9fb;' : 'background:white;'}">
+                                            <td style="padding:12px; border:1px solid #d0d5dd; color:#333; font-size:14px;">${fee.description || 'School Fee'}</td>
+                                            <td style="padding:12px; text-align:center; border:1px solid #d0d5dd; color:#333; font-size:14px; font-weight:600;">${fee.amount.toLocaleString('en-PK')}</td>
+                                            <td style="padding:12px; text-align:center; border:1px solid #d0d5dd; color:${statusColor}; font-size:14px; font-weight:600;">${statusText}</td>
+                                        </tr>
+                                    `;
+                                }).join('') : html`
+                                    <tr>
+                                        <td colspan="3" style="padding:20px; text-align:center; color:#666; font-style:italic; font-size:14px;">No fee records found</td>
+                                    </tr>
+                                `}
+                                <tr style="background:linear-gradient(to right, #e8eaf6, #c5cae9); border-top:2px solid #3949ab;">
+                                    <td style="padding:12px; text-align:right; border:1px solid #7986cb; color:#283593; font-weight:700; font-size:16px;">TOTAL AMOUNT:</td>
+                                    <td style="padding:12px; text-align:center; border:1px solid #7986cb; color:#283593; font-weight:700; font-size:16px;">Rs. ${totalAmount.toLocaleString('en-PK')}</td>
+                                    <td style="padding:12px; text-align:center; border:1px solid #7986cb; color:#283593; font-weight:700; font-size:16px;">${overallStatus}</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                
+                <!-- Payment Instructions -->
+                <div style="background:#f8f9fb; padding:20px; border-top:1px solid #d0d5dd;">
+                    <h3 style="margin:0 0 15px 0; color:#3949ab; font-size:16px; font-weight:600;">PAYMENT INSTRUCTIONS</h3>
+                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:20px;">
+                        <div>
+                            <div style="background:white; padding:15px; border-radius:8px; border:1px solid #d0d5dd;">
+                                <h4 style="margin:0 0 10px 0; color:#333; font-size:14px; font-weight:600;">Bank Details</h4>
+                                <div style="font-size:13px; color:#666; line-height:1.6;">
+                                    <div><strong>Bank:</strong> Allied Bank Limited</div>
+                                    <div><strong>Account:</strong> 1234567890123456</div>
+                                    <div><strong>Branch:</strong> Main Branch</div>
+                                    <div><strong>Title:</strong> The Royal School System</div>
+                                </div>
+                            </div>
+                        </div>
+                        <div>
+                            <div style="background:white; padding:15px; border-radius:8px; border:1px solid #d0d5dd;">
+                                <h4 style="margin:0 0 10px 0; color:#333; font-size:14px; font-weight:600;">Payment Methods</h4>
+                                <div style="font-size:13px; color:#666; line-height:1.6;">
+                                    <div>• Bank Transfer</div>
+                                    <div>• Cash Payment at Office</div>
+                                    <div>• Online Banking</div>
+                                    <div>• Mobile Banking</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Footer -->
+                <div style="background:linear-gradient(to right, #3949ab, #283593); padding:15px; text-align:center; color:white;">
+                    <div style="font-size:14px; font-weight:500;">For any queries, contact: +92-346-6720966 | info@royalschool.edu.pk</div>
+                    <div style="font-size:12px; margin-top:5px; opacity:0.9;">This is a computer generated challan. No signature required.</div>
+                </div>
+            </div>
+        `;
+    }
+    
+    classFilter.addEventListener('change', filterStudentsByClass);
+    studentSelect.addEventListener('change', refreshFeeChallan);
+    challanDateEl.addEventListener('change', refreshFeeChallan);
+    dueDateEl.addEventListener('change', refreshFeeChallan);
+    
+    // Handle export to Excel
+    exportBtn?.addEventListener('click', () => {
+        const studentId = studentSelect.value;
+        if (!studentId) {
+            window.dialogManager.warning('Please select a student first', 'Selection Required');
+            return;
+        }
+        
+        const student = students.find(s => s.id === studentId);
+        const className = classes.find(c => c.id === student.classId)?.name || 'Unknown';
+        const studentFees = fees.filter(f => f.studentId === studentId);
+        
+        // Calculate payment status
+        const paidFees = studentFees.filter(f => f.status === 'paid');
+        const partialFees = studentFees.filter(f => f.status === 'partial');
+        const unpaidFees = studentFees.filter(f => f.status === 'unpaid');
+        
+        const paidAmount = paidFees.reduce((sum, fee) => sum + (fee.amount || 0), 0);
+        const partialAmount = partialFees.reduce((sum, fee) => sum + (fee.amount || 0), 0);
+        const unpaidAmount = unpaidFees.reduce((sum, fee) => sum + (fee.amount || 0), 0);
+        
+        // Determine overall payment status
+        let overallStatus = 'UNPAID';
+        if (unpaidAmount === 0 && partialAmount === 0) {
+            overallStatus = 'PAID';
+        } else if (paidAmount > 0 || partialAmount > 0) {
+            overallStatus = 'PARTIAL';
+        }
+        
+        const excelData = [
+            ['FEE CHALLAN', '', '', ''],
+            ['The Royal School System', '', '', ''],
+            ['', '', '', ''],
+            ['Student Information', '', '', ''],
+            ['Name', student.firstName + ' ' + student.lastName, '', ''],
+            ['Class', className, '', ''],
+            ['Roll No', student.id || 'N/A', '', ''],
+            ['Phone', student.phone || 'N/A', '', ''],
+            ['', '', '', ''],
+            ['Challan Details', '', '', ''],
+            ['Challan Date', challanDateEl.value, '', ''],
+            ['Due Date', dueDateEl.value, '', ''],
+            ['Overall Status', overallStatus, '', ''],
+            ['', '', '', ''],
+            ['Fee Breakdown', '', '', ''],
+            ['Description', 'Amount (Rs.)', 'Status', ''],
+            ...studentFees.map(fee => [fee.description || 'School Fee', fee.amount, fee.status?.toUpperCase() || 'UNPAID', '']),
+            ['TOTAL AMOUNT', studentFees.reduce((sum, fee) => sum + fee.amount, 0), overallStatus, ''],
+            ['', '', '', ''],
+            ['Payment Summary', '', '', ''],
+            ['Paid Amount', paidAmount, '', ''],
+            ['Partial Amount', partialAmount, '', ''],
+            ['Unpaid Amount', unpaidAmount, '', ''],
+            ['', '', '', ''],
+            ['Payment Instructions', '', '', ''],
+            ['Bank', 'Allied Bank Limited', '', ''],
+            ['Account', '1234567890123456', '', ''],
+            ['Branch', 'Main Branch', '', ''],
+            ['Title', 'The Royal School System', '', '']
+        ];
+        
+        const wb = XLSX.utils.book_new();
+        const ws = XLSX.utils.aoa_to_sheet(excelData);
+        XLSX.utils.book_append_sheet(wb, ws, 'Fee Challan');
+        XLSX.writeFile(wb, `Fee_Challan_${student.firstName}_${student.lastName}.xlsx`);
+        setTimeout(() => {
+            window.dialogManager.success(`Fee Challan exported successfully!<br><br><strong>File:</strong> Fee_Challan_${student.firstName}_${student.lastName}.xlsx<br><strong>Location:</strong> Downloads folder`, 'Export Complete');
+        }, 100);
+    });
+    
+    refreshFeeChallan();
     return el2;
 });
 
@@ -1550,5 +2382,6 @@ export default {
     attendanceTrends: 'report-attendance-trends',
     attendanceSheet: 'report-attendance-sheet',
     studentCard: 'report-student-card',
-    advancedTimetable: 'report-advanced-timetable'
+    advancedTimetable: 'report-advanced-timetable',
+    feeChallan: 'report-fee-challan'
 };

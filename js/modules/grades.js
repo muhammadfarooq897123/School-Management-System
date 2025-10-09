@@ -130,7 +130,7 @@ function renderGrades() {
             };
         });
         db.replaceAll('grades', [...others, ...newRecs]);
-        alert('Grades saved');
+        window.dialogManager.success('Grades saved successfully!');
     });
 
     return container;

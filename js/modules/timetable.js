@@ -114,7 +114,7 @@ function renderTimetable() {
             }
         });
         db.replaceAll('timetable', [...others, ...newRecs]);
-        alert('Timetable saved');
+        window.dialogManager.success('Timetable saved successfully!');
     });
 
     return container;
